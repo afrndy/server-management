@@ -242,6 +242,21 @@
         </div>
     </div>
 
+    <!-- Score Trend (table view of the same data is the history below) -->
+    @if($trend->count() >= 2)
+        <div class="card shadow-sm border mb-4">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h5 class="card-title text-dark mb-0">
+                    <i class="ri-line-chart-line text-muted me-1"></i> Score Trend
+                </h5>
+                <span class="badge bg-light text-muted border">Last {{ $trend->count() }} scans</span>
+            </div>
+            <div class="card-body">
+                <div id="scoreTrendChart" style="min-height: 280px;"></div>
+            </div>
+        </div>
+    @endif
+
     <!-- Scan History & Score Evolution -->
     <div class="card shadow-sm border">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
@@ -305,3 +320,41 @@
     </div>
 </div>
 @endsection
+
+@if($trend->count() >= 2)
+@push('scripts')
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const points = @json($trendPoints);
+
+        const lastIndex = points.length - 1;
+        const series = [
+            {name: 'Performance', data: points.map(p => ({x: new Date(p.at).getTime(), y: p.performance}))},
+            {name: 'Security', data: points.map(p => ({x: new Date(p.at).getTime(), y: p.security}))},
+        ];
+
+        new ApexCharts(document.getElementById('scoreTrendChart'), {
+            series,
+            chart: {type: 'line', height: 280, toolbar: {show: false}, zoom: {enabled: false}, fontFamily: 'inherit'},
+            // Validated pair (light surface): teal = performance, indigo = security.
+            colors: ['#078a78', '#4255c9'],
+            stroke: {width: 2, curve: 'straight'},
+            markers: {size: 4, strokeWidth: 2, strokeColors: '#ffffff', hover: {size: 6}},
+            // Direct label on the latest point only; text in ink, not series color.
+            dataLabels: {
+                enabled: true,
+                formatter: (value, {dataPointIndex}) => dataPointIndex === lastIndex ? value : '',
+                offsetY: -8,
+                background: {enabled: false},
+                style: {fontSize: '11px', fontWeight: 600, colors: ['#495057']},
+            },
+            grid: {borderColor: '#eef0f3', strokeDashArray: 3, xaxis: {lines: {show: false}}},
+            xaxis: {type: 'datetime', labels: {datetimeUTC: false, style: {colors: '#878a99'}}, axisBorder: {color: '#e9ebec'}, axisTicks: {show: false}},
+            yaxis: {min: 0, max: 100, tickAmount: 4, labels: {style: {colors: '#878a99'}}},
+            legend: {position: 'top', horizontalAlign: 'left', fontSize: '12px', markers: {size: 5}},
+            tooltip: {shared: true, intersect: false, x: {format: 'dd MMM yyyy HH:mm'}, y: {formatter: v => v + ' / 100'}},
+        }).render();
+    });
+</script>
+@endpush
+@endif

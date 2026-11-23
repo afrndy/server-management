@@ -153,6 +153,21 @@ class ServerScoreController extends Controller
 
         $audit = $this->scoringService->auditScan($server->latestScan);
 
-        return view('scoring.show', compact('server', 'audit'));
+        // Oldest → newest for the trend chart.
+        $trend = $server->scans()
+            ->reorder()
+            ->latest('scanned_at')
+            ->take(30)
+            ->get(['id', 'scanned_at', 'performance_score', 'security_score'])
+            ->reverse()
+            ->values();
+
+        $trendPoints = $trend->map(fn ($scan): array => [
+            'at' => $scan->scanned_at->toIso8601String(),
+            'performance' => $scan->performance_score,
+            'security' => $scan->security_score,
+        ])->all();
+
+        return view('scoring.show', compact('server', 'audit', 'trend', 'trendPoints'));
     }
 }
