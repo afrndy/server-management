@@ -395,14 +395,15 @@
                                 @if($rec->fix_command)
                                     <div>
                                         <div class="d-flex justify-content-between align-items-center mb-1">
-                                            <span class="fs-11 text-uppercase fw-semibold text-muted font-monospace"><i class="ri-terminal-line"></i> Automated Bash Command for Fix:</span>
+                                            <span class="fs-11 text-uppercase fw-semibold text-muted font-monospace"><i class="ri-terminal-line"></i> {{ $rec->category === 'log_issue' ? 'Suggested Command (check before running):' : 'Automated Bash Command for Fix:' }}</span>
                                             <button type="button" class="btn btn-sm btn-light border py-0 px-2 fs-11" data-copy="{{ $rec->fix_command }}" onclick="copyToClipboard(this.dataset.copy, this)">
                                                 <i class="ri-file-copy-line"></i> Copy Command
                                             </button>
                                         </div>
-                                        <div class="terminal-box py-2 px-3 fs-12 font-monospace">
-                                            {{ $rec->fix_command }}
-                                        </div>
+                                        <div class="terminal-box py-2 px-3 fs-12 font-monospace" style="white-space: pre-wrap;">{{ $rec->fix_command }}</div>
+                                        @if($rec->category === 'log_issue')
+                                            <p class="text-muted fs-12 mt-2 mb-0"><i class="ri-information-line"></i> This alert comes from the server's log. It stays after a rescan as long as the incident is still in the recent log lines, even when the cause is fixed. Once you have dealt with it, click <strong>Mark Resolved</strong>.</p>
+                                        @endif
                                     </div>
                                 @endif
                             </div>
