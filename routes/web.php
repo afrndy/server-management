@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\AccountSecurityController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\RecommendationController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerScoreController;
+use App\Http\Controllers\TwoFactorChallengeController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -13,6 +15,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('login', [AuthController::class, 'showLoginForm'])->name('login');
 Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 Route::post('logout', [AuthController::class, 'logout'])->name('logout');
+
+// Second login step (password already verified; user id waits in the session)
+Route::get('two-factor-challenge', [TwoFactorChallengeController::class, 'show'])->name('two-factor.challenge');
+Route::post('two-factor-challenge', [TwoFactorChallengeController::class, 'store'])->middleware('throttle:5,1');
 
 // Protected Routes (Requires Login)
 Route::middleware('auth')->group(function () {
@@ -35,6 +41,13 @@ Route::middleware('auth')->group(function () {
     Route::get('scoring/{server}', [ServerScoreController::class, 'show'])->name('scoring.show');
     Route::get('recommendations', [RecommendationController::class, 'index'])->name('recommendations.index');
 
+    // Every user: own account security (two-factor authentication)
+    Route::get('account/security', [AccountSecurityController::class, 'show'])->name('account.security');
+    Route::post('account/two-factor', [AccountSecurityController::class, 'enable'])->name('account.two-factor.enable');
+    Route::post('account/two-factor/confirm', [AccountSecurityController::class, 'confirm'])->middleware('throttle:10,1')->name('account.two-factor.confirm');
+    Route::post('account/two-factor/recovery-codes', [AccountSecurityController::class, 'regenerateRecoveryCodes'])->name('account.two-factor.recovery-codes');
+    Route::delete('account/two-factor', [AccountSecurityController::class, 'disable'])->name('account.two-factor.disable');
+
     // Admin only: re-trust a changed SSH host key
     Route::post('servers/{server}/reset-host-key', [ServerController::class, 'resetHostKey'])
         ->name('servers.reset-host-key')
@@ -47,4 +60,7 @@ Route::middleware('auth')->group(function () {
 
     // Admin only: user management
     Route::resource('users', UserController::class)->except(['show'])->middleware('can:manage-users');
+    Route::delete('users/{user}/two-factor', [AccountSecurityController::class, 'adminReset'])
+        ->name('users.two-factor.reset')
+        ->middleware('can:manage-users');
 });

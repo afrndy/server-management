@@ -100,17 +100,6 @@
             border-color: #364474;
         }
 
-        .credential-pill {
-            background-color: #f0f4f9;
-            border: 1px dashed #b8c7db;
-            border-radius: 6px;
-            padding: 0.65rem 0.85rem;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-        .credential-pill:hover {
-            background-color: #e5edf7;
-        }
     </style>
 </head>
 <body>
@@ -156,7 +145,7 @@
                         <label for="username" class="form-label fs-13 fw-semibold text-dark">Username or Email</label>
                         <div class="input-group">
                             <span class="input-group-text bg-light text-muted border-end-0"><i class="ri-user-line"></i></span>
-                            <input type="text" class="form-control border-start-0 @error('username') is-invalid @enderror" id="username" name="username" value="{{ old('username', 'admin') }}" placeholder="Enter username or email" required autofocus>
+                            <input type="text" class="form-control border-start-0 @error('username') is-invalid @enderror" id="username" name="username" value="{{ old('username') }}" placeholder="Enter username or email" required autofocus>
                         </div>
                     </div>
 
@@ -165,7 +154,7 @@
                         <label for="password" class="form-label fs-13 fw-semibold text-dark">Password</label>
                         <div class="input-group">
                             <span class="input-group-text bg-light text-muted border-end-0"><i class="ri-lock-2-line"></i></span>
-                            <input type="password" class="form-control border-start-0 border-end-0 @error('password') is-invalid @enderror" id="password" name="password" value="admin" placeholder="Enter password" required>
+                            <input type="password" class="form-control border-start-0 border-end-0 @error('password') is-invalid @enderror" id="password" name="password" placeholder="Enter password" required>
                             <button class="btn btn-light border border-start-0 text-muted" type="button" id="togglePasswordBtn">
                                 <i class="ri-eye-line" id="togglePasswordIcon"></i>
                             </button>
@@ -179,17 +168,6 @@
                             <label class="form-check-label text-muted" for="remember">
                                 Remember me
                             </label>
-                        </div>
-                    </div>
-
-                    <!-- Quick Autofill Helper -->
-                    <div class="credential-pill mb-4" onclick="autofillAdmin()" title="Click to autofill credentials">
-                        <div class="d-flex align-items-center justify-content-between">
-                            <div class="fs-12 text-muted">
-                                <i class="ri-key-2-line text-primary me-1"></i> Default Login:
-                                <strong>User:</strong> <code>admin</code> | <strong>Pass:</strong> <code>admin</code>
-                            </div>
-                            <span class="badge bg-primary fs-10 px-2 py-1">Autofill</span>
                         </div>
                     </div>
 
@@ -229,11 +207,6 @@
                     icon.classList.add('ri-eye-line');
                 }
             });
-        }
-
-        function autofillAdmin() {
-            document.getElementById('username').value = 'admin';
-            document.getElementById('password').value = 'admin';
         }
     </script>
 </body>

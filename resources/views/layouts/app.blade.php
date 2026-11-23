@@ -483,6 +483,12 @@
                             <div class="dropdown-item-text fs-12 text-muted pb-2 border-bottom">
                                 Signed in as <strong class="text-dark">{{ Auth::user()->name ?? 'Admin' }}</strong>
                             </div>
+                            <a class="dropdown-item rounded fs-13 py-2 mt-1 {{ request()->routeIs('account.*') ? 'text-primary' : '' }}" href="{{ route('account.security') }}">
+                                <i class="ri-shield-keyhole-line me-2 text-primary"></i> Account Security
+                                @unless(Auth::user()->hasTwoFactorEnabled())
+                                    <span class="badge badge-soft-warning fs-10 ms-1">2FA off</span>
+                                @endunless
+                            </a>
                             @can('manage-users')
                             <a class="dropdown-item rounded fs-13 py-2 mt-1 {{ request()->routeIs('users.*') ? 'text-primary' : '' }}" href="{{ route('users.index') }}">
                                 <i class="ri-user-settings-line me-2 text-primary"></i> User Management

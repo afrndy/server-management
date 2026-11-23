@@ -111,6 +111,27 @@
                     <span>Created: {{ $user->created_at ? $user->created_at->format('d M Y, H:i') : 'N/A' }}</span>
                 </div>
             </div>
+
+            <div class="card shadow-sm border mt-3">
+                <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2 py-3 px-4">
+                    <div class="fs-13">
+                        <i class="ri-shield-keyhole-line text-primary me-1"></i> Two-factor authentication:
+                        @if($user->hasTwoFactorEnabled())
+                            <strong class="text-success">enabled</strong>
+                        @else
+                            <strong class="text-muted">disabled</strong>
+                        @endif
+                    </div>
+                    @if($user->hasTwoFactorEnabled() && ! $user->is(Auth::user()))
+                        <form action="{{ route('users.two-factor.reset', $user) }}" method="POST"
+                              onsubmit="return confirm('Remove two-factor authentication from {{ addslashes($user->name) }}? Only do this after verifying their identity (lost phone and no recovery codes).')">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Reset 2FA</button>
+                        </form>
+                    @endif
+                </div>
+            </div>
         </div>
     </div>
 </div>

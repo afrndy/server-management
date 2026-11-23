@@ -46,6 +46,20 @@ class UserFactory extends Factory
     }
 
     /**
+     * Indicate that the user has confirmed two-factor authentication.
+     *
+     * @param  array<int, string>  $recoveryCodes  plain codes; stored hashed
+     */
+    public function withTwoFactor(string $secret = 'JBSWY3DPEHPK3PXP', array $recoveryCodes = []): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'two_factor_secret' => $secret,
+            'two_factor_confirmed_at' => now(),
+            'two_factor_recovery_codes' => array_map(fn (string $code): string => Hash::make($code), $recoveryCodes),
+        ]);
+    }
+
+    /**
      * Indicate that the user account is deactivated.
      */
     public function inactive(): static
