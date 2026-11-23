@@ -276,6 +276,7 @@
                                 <h6 class="mb-0 fw-bold text-success">SSH Connection Verified Successfully!</h6>
                                 <span class="fs-12 text-muted">Detected OS: <strong class="text-dark">${escapeHtml(data.os)}</strong> &bull; Uptime: <strong>${escapeHtml(data.uptime)}</strong></span>
                                 ${renderPrivilegeResult(data.privilege)}
+                                ${renderHostKey(data.host_key)}
                             </div>
                         </div>
                         <span class="badge bg-success fs-12 px-3 py-2">

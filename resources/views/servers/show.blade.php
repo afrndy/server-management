@@ -30,6 +30,22 @@
                             <span class="mx-2">•</span>
                             <span><i class="ri-time-line text-info"></i> Uptime: {{ $server->uptime ?: 'N/A' }}</span>
                         </div>
+                        <div class="text-muted fs-11 mt-1 d-flex flex-wrap align-items-center gap-2">
+                            <i class="ri-fingerprint-line text-primary"></i>
+                            @if($server->ssh_host_key_fingerprint)
+                                <span>Host key: <span class="font-monospace text-dark">{{ $server->ssh_host_key_algorithm }} {{ $server->ssh_host_key_fingerprint }}</span>
+                                    (trusted {{ $server->ssh_host_key_trusted_at?->diffForHumans() }})</span>
+                                @can('reset-host-keys')
+                                    <form action="{{ route('servers.reset-host-key', $server) }}" method="POST" class="d-inline"
+                                          onsubmit="return confirm('Only reset the host key if you know the server was reinstalled or its keys were rotated. Continue?')">
+                                        @csrf
+                                        <button type="submit" class="btn btn-link btn-sm p-0 fs-11 text-danger">Reset host key</button>
+                                    </form>
+                                @endcan
+                            @else
+                                <span>Host key: not trusted yet (it is pinned on the next connection)</span>
+                            @endif
+                        </div>
                     </div>
                 </div>
 

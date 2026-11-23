@@ -23,5 +23,6 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::define('manage-servers', fn (User $user): bool => $user->canManageServers());
         Gate::define('manage-users', fn (User $user): bool => $user->isAdmin());
+        Gate::define('reset-host-keys', fn (User $user): bool => $user->isAdmin());
     }
 }

@@ -99,6 +99,39 @@ class ServerControllerTest extends TestCase
         $this->assertSame('10.0.0.5', $server->fresh()->ip_address);
     }
 
+    public function test_update_to_new_host_forgets_trusted_host_key(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5', 'ssh_host_key_fingerprint' => 'SHA256:old']);
+
+        $this->actingAs($operator)->put(route('servers.update', $server), $this->updatePayload($server, [
+            'ip_address' => '10.0.0.6',
+            'ssh_password' => 'new-pass',
+        ]))->assertRedirect(route('servers.show', $server));
+
+        $this->assertNull($server->fresh()->ssh_host_key_fingerprint);
+    }
+
+    public function test_admin_can_reset_trusted_host_key(): void
+    {
+        $admin = User::factory()->create();
+        $server = Server::factory()->create(['ssh_host_key_fingerprint' => 'SHA256:old']);
+
+        $this->actingAs($admin)->post(route('servers.reset-host-key', $server))->assertRedirect();
+
+        $this->assertNull($server->fresh()->ssh_host_key_fingerprint);
+    }
+
+    public function test_operator_cannot_reset_trusted_host_key(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ssh_host_key_fingerprint' => 'SHA256:old']);
+
+        $this->actingAs($operator)->post(route('servers.reset-host-key', $server))->assertForbidden();
+
+        $this->assertSame('SHA256:old', $server->fresh()->ssh_host_key_fingerprint);
+    }
+
     public function test_update_switching_from_sudo_to_su_does_not_reuse_stored_sudo_password(): void
     {
         $operator = User::factory()->role('operator')->create();

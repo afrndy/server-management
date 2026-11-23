@@ -145,6 +145,15 @@ class ServerController extends Controller
 
         $validated = $this->normalizePrivilegeFields($validated, $request, $targetChanged ? null : $server);
 
+        if ($targetChanged) {
+            // A different host has a different key: trust it afresh on the next connection.
+            $validated += [
+                'ssh_host_key_algorithm' => null,
+                'ssh_host_key_fingerprint' => null,
+                'ssh_host_key_trusted_at' => null,
+            ];
+        }
+
         // A newly supplied private key always replaces the passphrase (possibly with none)
         $replacesPrivateKey = ! empty($validated['ssh_private_key']);
         if ($replacesPrivateKey) {
@@ -296,6 +305,10 @@ class ServerController extends Controller
             return $params;
         }
 
+        // Same target: hold the test to the already trusted host key as well.
+        $params['ssh_host_key_algorithm'] = $server->ssh_host_key_algorithm;
+        $params['ssh_host_key_fingerprint'] = $server->ssh_host_key_fingerprint;
+
         if (empty($params['ssh_password'])) {
             $params['ssh_password'] = $server->ssh_password;
         }
@@ -312,6 +325,21 @@ class ServerController extends Controller
         }
 
         return $params;
+    }
+
+    /**
+     * Forget the trusted SSH host key (after a legitimate reinstall / key rotation).
+     * The next connection trusts whatever key the server presents.
+     */
+    public function resetHostKey(Server $server)
+    {
+        $server->update([
+            'ssh_host_key_algorithm' => null,
+            'ssh_host_key_fingerprint' => null,
+            'ssh_host_key_trusted_at' => null,
+        ]);
+
+        return back()->with('success', 'Trusted SSH host key cleared. The key presented on the next connection will be trusted.');
     }
 
     /**

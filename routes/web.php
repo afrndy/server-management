@@ -33,6 +33,11 @@ Route::middleware('auth')->group(function () {
     Route::get('scoring/{server}', [ServerScoreController::class, 'show'])->name('scoring.show');
     Route::get('recommendations', [RecommendationController::class, 'index'])->name('recommendations.index');
 
+    // Admin only: re-trust a changed SSH host key
+    Route::post('servers/{server}/reset-host-key', [ServerController::class, 'resetHostKey'])
+        ->name('servers.reset-host-key')
+        ->middleware('can:reset-host-keys');
+
     // Admin only: user management
     Route::resource('users', UserController::class)->except(['show'])->middleware('can:manage-users');
 });

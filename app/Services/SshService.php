@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\HostKeyMismatchException;
 use App\Models\Server;
 use Exception;
 use phpseclib4\Crypt\PublicKeyLoader;
@@ -18,6 +19,11 @@ class SshService
     protected ?SSH2 $ssh = null;
 
     protected ?Server $server = null;
+
+    /**
+     * @var array{algorithm: string, fingerprint: string}|null
+     */
+    protected ?array $hostKey = null;
 
     protected int $timeout = 10;
 
@@ -38,6 +44,9 @@ class SshService
         $this->timeout = $timeout;
         $ssh = new SSH2($server->ip_address, $server->ssh_port, $this->timeout);
 
+        // Verify the host key BEFORE sending any credentials.
+        $hostKey = $this->verifyHostKey($server, $ssh);
+
         $authenticated = false;
 
         if ($server->auth_type === 'key' && ! empty($server->ssh_private_key)) {
@@ -54,11 +63,90 @@ class SshService
             throw new Exception("SSH authentication failed for {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}. Please check username, password, or SSH private key.");
         }
 
+        $this->trustHostKeyOnFirstUse($server, $hostKey);
+
         $this->ssh = $ssh;
         $this->server = $server;
         $this->privilege = null;
+        $this->hostKey = $hostKey;
 
         return $ssh;
+    }
+
+    /**
+     * OpenSSH-style fingerprint ("SHA256:...") of a key as returned by getServerPublicHostKey().
+     *
+     * @return array{algorithm: string, fingerprint: string}
+     */
+    public static function fingerprint(string $publicHostKey): array
+    {
+        [$algorithm, $blob] = array_pad(explode(' ', trim($publicHostKey), 2), 2, '');
+
+        return [
+            'algorithm' => $algorithm,
+            'fingerprint' => 'SHA256:'.rtrim(base64_encode(hash('sha256', (string) base64_decode($blob), true)), '='),
+        ];
+    }
+
+    /**
+     * Compare the presented host key with the trusted one (if any).
+     *
+     * @return array{algorithm: string, fingerprint: string}
+     *
+     * @throws HostKeyMismatchException
+     */
+    public function checkHostKey(Server $server, string $publicHostKey): array
+    {
+        $hostKey = self::fingerprint($publicHostKey);
+
+        if ($server->ssh_host_key_fingerprint && ! hash_equals($server->ssh_host_key_fingerprint, $hostKey['fingerprint'])) {
+            throw new HostKeyMismatchException(
+                "{$server->ip_address}:{$server->ssh_port}",
+                $server->ssh_host_key_fingerprint,
+                $hostKey['fingerprint'],
+            );
+        }
+
+        return $hostKey;
+    }
+
+    /**
+     * @return array{algorithm: string, fingerprint: string}
+     */
+    protected function verifyHostKey(Server $server, SSH2 $ssh): array
+    {
+        if ($server->ssh_host_key_algorithm) {
+            // Prefer the trusted key type so the server presents the same key again.
+            // Other algorithms stay allowed: phpseclib reuses this list for RSA user-key signatures.
+            $ssh->setPreferredAlgorithms(['hostkey' => array_values(array_unique([
+                $server->ssh_host_key_algorithm,
+                ...SSH2::getSupportedHostKeyAlgorithms(),
+            ]))]);
+        }
+
+        $publicHostKey = $ssh->getServerPublicHostKey();
+
+        if (! $publicHostKey) {
+            throw new Exception("Could not verify the SSH host key of {$server->ip_address}:{$server->ssh_port}.");
+        }
+
+        return $this->checkHostKey($server, $publicHostKey);
+    }
+
+    /**
+     * @param  array{algorithm: string, fingerprint: string}  $hostKey
+     */
+    protected function trustHostKeyOnFirstUse(Server $server, array $hostKey): void
+    {
+        if (! $server->exists || $server->ssh_host_key_fingerprint) {
+            return;
+        }
+
+        $server->forceFill([
+            'ssh_host_key_algorithm' => $hostKey['algorithm'],
+            'ssh_host_key_fingerprint' => $hostKey['fingerprint'],
+            'ssh_host_key_trusted_at' => now(),
+        ])->saveQuietly();
     }
 
     /**
@@ -79,6 +167,7 @@ class SshService
                 'message' => 'SSH connection established successfully!',
                 'uptime' => $uptime,
                 'os' => $os ?: 'Linux Server',
+                'host_key' => $this->hostKey,
                 'privilege' => [
                     'method' => $privilege['method'],
                     'user' => $privilege['user'],
@@ -116,6 +205,9 @@ class SshService
             'privilege_mode' => $params['privilege_mode'] ?? 'auto',
             'sudo_use_ssh_password' => (bool) ($params['sudo_use_ssh_password'] ?? true),
             'privilege_password' => $params['privilege_password'] ?? null,
+            // Present only when testing an existing server against the same target.
+            'ssh_host_key_algorithm' => $params['ssh_host_key_algorithm'] ?? null,
+            'ssh_host_key_fingerprint' => $params['ssh_host_key_fingerprint'] ?? null,
         ]);
 
         if ($server->ip_address === '') {
@@ -241,6 +333,7 @@ class SshService
 
         $this->server = null;
         $this->privilege = null;
+        $this->hostKey = null;
     }
 
     public function __destruct()

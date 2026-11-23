@@ -41,6 +41,14 @@
         };
     }
 
+    function renderHostKey(hostKey) {
+        if (!hostKey) {
+            return '';
+        }
+
+        return `<div class="fs-11 mt-1 text-muted"><i class="ri-fingerprint-line me-1"></i> Host key: <span class="font-monospace">${escapeHtml(hostKey.algorithm)} ${escapeHtml(hostKey.fingerprint)}</span></div>`;
+    }
+
     function renderPrivilegeResult(privilege) {
         if (!privilege) {
             return '';

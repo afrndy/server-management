@@ -215,6 +215,7 @@
                                 <strong class="text-success">SSH Connection Verified!</strong><br>
                                 <span class="fs-12 text-muted">Detected OS: <strong>${escapeHtml(data.os)}</strong> &bull; Uptime: <strong>${escapeHtml(data.uptime)}</strong></span>
                                 ${renderPrivilegeResult(data.privilege)}
+                                ${renderHostKey(data.host_key)}
                             </div>
                         </div>
                     </div>
