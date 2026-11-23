@@ -4,13 +4,16 @@ namespace Tests\Feature\Jobs;
 
 use App\Exceptions\HostKeyMismatchException;
 use App\Jobs\ScanServer;
+use App\Mail\ServerAlertMail;
 use App\Models\AuditLog;
 use App\Models\Server;
+use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
 use App\Models\User;
 use App\Services\ServerScannerService;
 use Exception;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
@@ -60,6 +63,42 @@ class ScanServerTest extends TestCase
         $log = AuditLog::sole();
         $this->assertSame('security.host_key_mismatch', $log->action);
         $this->assertSame(['expected' => 'SHA256:old', 'actual' => 'SHA256:new'], $log->metadata);
+    }
+
+    public function test_alerts_only_on_critical_issues_first_found_by_this_scan(): void
+    {
+        Mail::fake();
+        config(['monitoring.alerts.mail_to' => ['ops@example.com']]);
+        $server = Server::factory()->create(['name' => 'web-01']);
+        ServerRecommendation::create(['server_id' => $server->id, 'category' => 'security', 'severity' => 'critical',
+            'title' => 'Known issue', 'description' => 'x'])
+            ->forceFill(['created_at' => now()->subDay()])->save();
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->andReturnUsing(function (Server $server) {
+            ServerRecommendation::create(['server_id' => $server->id, 'category' => 'security', 'severity' => 'critical',
+                'title' => 'Enable Firewall', 'description' => 'x']);
+
+            return new ServerScan(['performance_score' => 80, 'security_score' => 40]);
+        }));
+
+        ScanServer::dispatchSync($server);
+
+        Mail::assertSent(ServerAlertMail::class, fn (ServerAlertMail $mail): bool => $mail->title === '1 new critical issue(s) on web-01'
+            && $mail->lines === ['Enable Firewall']);
+    }
+
+    public function test_unreachable_alert_is_sent_once_not_on_every_failed_scan(): void
+    {
+        Mail::fake();
+        config(['monitoring.alerts.mail_to' => ['ops@example.com']]);
+        $wasOnline = Server::factory()->create(['status' => 'online']);
+        $alreadyDown = Server::factory()->create(['status' => 'error']);
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->andThrow(new Exception('Connection refused')));
+
+        ScanServer::dispatchSync($wasOnline);
+        ScanServer::dispatchSync($alreadyDown);
+
+        Mail::assertSent(ServerAlertMail::class, 1);
+        Mail::assertSent(ServerAlertMail::class, fn (ServerAlertMail $mail): bool => str_contains($mail->title, $wasOnline->name));
     }
 
     public function test_stale_scan_state_does_not_block_new_scans(): void

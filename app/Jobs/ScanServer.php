@@ -4,9 +4,12 @@ namespace App\Jobs;
 
 use App\Exceptions\HostKeyMismatchException;
 use App\Models\Server;
+use App\Models\ServerRecommendation;
 use App\Models\User;
+use App\Services\AlertNotifier;
 use App\Services\AuditLogger;
 use App\Services\ServerScannerService;
+use Carbon\Carbon;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -48,10 +51,12 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
         return (string) $this->server->id;
     }
 
-    public function handle(ServerScannerService $scanner, AuditLogger $audit): void
+    public function handle(ServerScannerService $scanner, AuditLogger $audit, AlertNotifier $alerts): void
     {
         $this->server->markScanState('running');
         $actor = $this->requestedByUserId ? User::find($this->requestedByUserId) : null;
+        $previousStatus = $this->server->status;
+        $startedAt = now()->subSecond();
 
         try {
             $scan = $scanner->scan($this->server);
@@ -62,16 +67,53 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
                 'security_score' => $scan->security_score,
                 'root_access' => $scan->privilege_method,
             ], $actor);
+
+            $this->alertNewCriticalIssues($alerts, $startedAt);
         } catch (HostKeyMismatchException $e) {
             $audit->log('security.host_key_mismatch', $e->getMessage(), $this->server, [
                 'expected' => $e->expectedFingerprint,
                 'actual' => $e->actualFingerprint,
             ], $actor);
+
+            $alerts->send("SSH host key CHANGED on {$this->server->name}", [
+                "Expected {$e->expectedFingerprint}, got {$e->actualFingerprint}.",
+                'No credentials were sent. Verify the server before resetting the trusted key.',
+            ], $this->server);
         } catch (Throwable $e) {
             $audit->log('server.scan_failed', "Scan failed ({$this->trigger}): {$e->getMessage()}", $this->server, ['trigger' => $this->trigger], $actor);
+
+            // Alert on the transition only, so an unreachable server doesn't alert every day.
+            if ($previousStatus !== 'error') {
+                $alerts->send("Server unreachable: {$this->server->name}", [
+                    "{$this->server->ssh_username}@{$this->server->ip_address}:{$this->server->ssh_port}",
+                    $e->getMessage(),
+                ], $this->server);
+            }
         } finally {
             $this->server->markScanState(null);
         }
+    }
+
+    /**
+     * Only issues first detected by this scan; known issues are not repeated.
+     */
+    protected function alertNewCriticalIssues(AlertNotifier $alerts, Carbon $startedAt): void
+    {
+        $newCritical = ServerRecommendation::where('server_id', $this->server->id)
+            ->where('severity', 'critical')
+            ->where('is_resolved', false)
+            ->where('created_at', '>=', $startedAt)
+            ->pluck('title');
+
+        if ($newCritical->isEmpty()) {
+            return;
+        }
+
+        $alerts->send(
+            "{$newCritical->count()} new critical issue(s) on {$this->server->name}",
+            $newCritical->all(),
+            $this->server
+        );
     }
 
     /**
