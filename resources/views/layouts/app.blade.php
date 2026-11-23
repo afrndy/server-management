@@ -554,11 +554,8 @@
             <footer class="footer">
                 <div class="container-fluid">
                     <div class="row align-items-center">
-                        <div class="col-sm-6 text-start">
+                        <div class="col-12 text-start">
                             <span>2026 &copy; Velzon Server Management &amp; Speed Optimizer.</span>
-                        </div>
-                        <div class="col-sm-6 text-end">
-                            <span>Framework: <strong class="text-primary">Laravel 11</strong> | Database: <strong class="text-info">MySQL</strong> | Engine: <strong class="text-success">Pure SSH2</strong></span>
                         </div>
                     </div>
                 </div>
