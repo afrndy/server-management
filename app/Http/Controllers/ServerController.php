@@ -389,18 +389,27 @@ class ServerController extends Controller
     /**
      * Queue a background scan.
      */
-    public function scan(Server $server)
+    public function scan(Request $request, Server $server)
     {
-        // The progress dialog re-opens after the redirect and follows the scan until it ends.
+        // What the progress dialog needs to follow (and cancel) this scan.
         $watch = ['url' => route('servers.scan-status', $server), 'name' => $server->name, 'cancel_url' => route('servers.scan.cancel', $server)];
 
-        if ($server->isScanInProgress()) {
-            return back()->with('warning', 'A scan for this server is already in progress.')->with('scan_watch', $watch);
+        $alreadyRunning = $server->isScanInProgress();
+        if (! $alreadyRunning) {
+            $this->queueScan($server, 'manual');
         }
 
-        $this->queueScan($server, 'manual');
+        $message = $alreadyRunning
+            ? 'A scan for this server is already in progress.'
+            : 'Scan started in the background. This page updates automatically when it finishes.';
 
-        return back()->with('success', 'Scan started in the background. This page updates automatically when it finishes.')->with('scan_watch', $watch);
+        // The scan buttons post with fetch so the dialog stays open without a page reload.
+        if ($request->expectsJson()) {
+            return response()->json(['queued' => ! $alreadyRunning, 'message' => $message, 'watch' => $watch]);
+        }
+
+        // Without JavaScript: the dialog re-opens after the redirect.
+        return back()->with($alreadyRunning ? 'warning' : 'success', $message)->with('scan_watch', $watch);
     }
 
     /**

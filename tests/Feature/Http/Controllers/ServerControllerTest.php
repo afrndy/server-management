@@ -171,6 +171,36 @@ class ServerControllerTest extends TestCase
             ->assertSee('watchScan('.json_encode(route('servers.scan-status', $server)).', "web-01", '.json_encode(route('servers.scan.cancel', $server)).')', false);
     }
 
+    public function test_scan_button_with_fetch_gets_what_the_dialog_needs_without_a_redirect(): void
+    {
+        Queue::fake([ScanServer::class]);
+        $server = Server::factory()->create(['name' => 'web-01']);
+
+        $this->actingAs(User::factory()->role('operator')->create())
+            ->postJson(route('servers.scan', $server))
+            ->assertOk()
+            ->assertExactJson([
+                'queued' => true,
+                'message' => 'Scan started in the background. This page updates automatically when it finishes.',
+                'watch' => ['url' => route('servers.scan-status', $server), 'name' => 'web-01', 'cancel_url' => route('servers.scan.cancel', $server)],
+            ]);
+
+        Queue::assertPushed(ScanServer::class, 1);
+    }
+
+    public function test_scan_button_while_a_scan_runs_follows_it_instead_of_queuing_another(): void
+    {
+        Queue::fake([ScanServer::class]);
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()]);
+
+        $this->actingAs(User::factory()->role('operator')->create())
+            ->postJson(route('servers.scan', $server))
+            ->assertOk()
+            ->assertJson(['queued' => false, 'message' => 'A scan for this server is already in progress.']);
+
+        Queue::assertNothingPushed();
+    }
+
     public function test_operator_can_cancel_a_running_scan(): void
     {
         $operator = User::factory()->role('operator')->create();

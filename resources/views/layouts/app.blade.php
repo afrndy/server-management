@@ -774,9 +774,11 @@
         };
 
         document.addEventListener('DOMContentLoaded', function() {
-            // Scan buttons: show the dialog straight away; after the redirect it re-opens and follows the scan.
+            // Scan buttons: queue the scan with fetch and keep one dialog open until the scan ends
+            // (a normal form post would reload the page and make the dialog appear twice).
             document.querySelectorAll('form[action$="/scan"]').forEach(function(form) {
-                form.addEventListener('submit', function() {
+                form.addEventListener('submit', function(event) {
+                    event.preventDefault();
                     const btn = form.querySelector('button[type="submit"]') || form.querySelector('button');
                     if (btn) {
                         btn.disabled = true;
@@ -784,6 +786,25 @@
                         btn.innerHTML = '<span class="spinner-border spinner-border-sm text-success me-1" role="status"></span> Scanning...';
                     }
                     openScanModal(form.getAttribute('data-server-name') || '', 'Queuing the scan...');
+
+                    fetch(form.action, {
+                        method: 'POST',
+                        headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                        body: new FormData(form),
+                    })
+                        .then(function(response) {
+                            if (!response.ok) {
+                                throw new Error(response.status);
+                            }
+                            return response.json();
+                        })
+                        .then(function(data) {
+                            watchScan(data.watch.url, data.watch.name, data.watch.cancel_url);
+                        })
+                        .catch(function() {
+                            // Expired session, lost connection...: fall back to a normal post (no submit event).
+                            form.submit();
+                        });
                 });
             });
 
