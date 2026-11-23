@@ -396,7 +396,7 @@
                                     <div>
                                         <div class="d-flex justify-content-between align-items-center mb-1">
                                             <span class="fs-11 text-uppercase fw-semibold text-muted font-monospace"><i class="ri-terminal-line"></i> Automated Bash Command for Fix:</span>
-                                            <button type="button" class="btn btn-sm btn-light border py-0 px-2 fs-11" onclick="copyToClipboard(`{{ addslashes($rec->fix_command) }}`, this)">
+                                            <button type="button" class="btn btn-sm btn-light border py-0 px-2 fs-11" data-copy="{{ $rec->fix_command }}" onclick="copyToClipboard(this.dataset.copy, this)">
                                                 <i class="ri-file-copy-line"></i> Copy Command
                                             </button>
                                         </div>
@@ -1112,7 +1112,7 @@
                                 <div>
                                     <div class="d-flex justify-content-between align-items-center mb-1">
                                         <span class="fs-11 fw-semibold text-muted text-uppercase"><i class="ri-file-text-line"></i> Raw Log Tail Output:</span>
-                                        <button class="btn btn-sm btn-light border py-0 px-2 fs-11" onclick="copyToClipboard(`{{ addslashes($log->raw_tail) }}`, this)">
+                                        <button class="btn btn-sm btn-light border py-0 px-2 fs-11" data-copy="{{ $log->raw_tail }}" onclick="copyToClipboard(this.dataset.copy, this)">
                                             <i class="ri-file-copy-line"></i> Copy Log
                                         </button>
                                     </div>

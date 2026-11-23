@@ -125,7 +125,7 @@
                             <div>
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <span class="fs-11 text-uppercase fw-semibold text-muted font-monospace"><i class="ri-terminal-line"></i> Automated Bash Command:</span>
-                                    <button type="button" class="btn btn-sm btn-light border py-0 px-2 fs-11" onclick="copyToClipboard(`{{ addslashes($rec->fix_command) }}`, this)">
+                                    <button type="button" class="btn btn-sm btn-light border py-0 px-2 fs-11" data-copy="{{ $rec->fix_command }}" onclick="copyToClipboard(this.dataset.copy, this)">
                                         <i class="ri-file-copy-line"></i> Copy Command
                                     </button>
                                 </div>

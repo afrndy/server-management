@@ -245,7 +245,7 @@
                                         </td>
                                         <td class="text-center">
                                             @if($rec->fix_command)
-                                                <button type="button" class="btn btn-sm btn-light border" onclick="copyToClipboard(`{{ addslashes($rec->fix_command) }}`, this)" title="Copy Bash Fix Command">
+                                                <button type="button" class="btn btn-sm btn-light border" data-copy="{{ $rec->fix_command }}" onclick="copyToClipboard(this.dataset.copy, this)" title="Copy Bash Fix Command">
                                                     <i class="ri-file-copy-line text-primary"></i> Copy Fix
                                                 </button>
                                             @else
@@ -439,9 +439,9 @@
     document.addEventListener("DOMContentLoaded", function() {
         @if($totalServers > 0)
             // 1. ApexCharts: Performance & Security Comparison Chart
-            const serverNames = {!! json_encode($servers->pluck('name')) !!};
-            const perfScores = {!! json_encode($servers->pluck('performance_score')) !!};
-            const secScores = {!! json_encode($servers->pluck('security_score')) !!};
+            const serverNames = @json($servers->pluck('name'));
+            const perfScores = @json($servers->pluck('performance_score'));
+            const secScores = @json($servers->pluck('security_score'));
 
             const comparisonOptions = {
                 series: [{
