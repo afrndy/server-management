@@ -2,7 +2,7 @@
 
 Ringkasan semua perubahan yang dikerjakan pada aplikasi Velzon Server Management, berurutan dari yang pertama. Setiap bagian mencantumkan commit git-nya. Untuk detail kode, lihat `git show <commit>`.
 
-**Status akhir:** 206 test lulus. Seluruh teks antarmuka berbahasa Inggris.
+**Status akhir:** 298 test lulus. Seluruh teks antarmuka berbahasa Inggris.
 
 ## Daftar isi
 
@@ -21,8 +21,12 @@ Ringkasan semua perubahan yang dikerjakan pada aplikasi Velzon Server Management
 13. [Cancel scan](#13-cancel-scan-105d8bf)
 14. [Dialog progres muncul sekali](#14-dialog-progres-muncul-sekali-a058bda)
 15. [Perbaikan timeout perintah SSH](#15-perbaikan-timeout-perintah-ssh-7275b75)
-16. [Cara menjalankan](#cara-menjalankan)
-17. [Hal yang belum diuji / belum dikerjakan](#hal-yang-belum-diuji--belum-dikerjakan)
+16. [Pemeriksaan database](#16-pemeriksaan-database-belum-di-commit)
+17. [Hardening OS berbasis CIS](#17-hardening-os-berbasis-cis-belum-di-commit)
+18. [Pembacaan log lebih lengkap](#18-pembacaan-log-lebih-lengkap-belum-di-commit)
+19. [Export laporan](#19-export-laporan-belum-di-commit)
+20. [Cara menjalankan](#cara-menjalankan)
+21. [Hal yang belum diuji / belum dikerjakan](#hal-yang-belum-diuji--belum-dikerjakan)
 
 ---
 
@@ -188,6 +192,72 @@ Menjawab pertanyaan "bisakah aplikasi ini membaca konfigurasi dan memberi rekome
 
 ---
 
+## 16. Pemeriksaan database (belum di-commit)
+
+Scan sekarang memeriksa MySQL/MariaDB, PostgreSQL, dan Redis. Hasilnya disimpan di kolom baru `server_scans.database_config`.
+
+- **Parser baru** `DatabaseParser`: satu perintah SSH membaca status, versi, alamat yang didengarkan (`ss`), dan beberapa pengaturan penting.
+- **Password tidak pernah disimpan.** Baris `requirepass` Redis disamarkan di server (`requirepass <set>`), yang tersimpan hanya ada/tidaknya.
+- **Check baru** di `Checks/Database`:
+  - database terbuka ke semua alamat (Redis tanpa password: critical, lainnya: warning)
+  - Redis tanpa password di localhost (advisory), Redis tanpa `maxmemory`
+  - MySQL: akun anonim, `local_infile`, buffer pool InnoDB masih 128 MB di server besar
+  - PostgreSQL: aturan `trust` di `pg_hba.conf`, `shared_buffers` masih default
+- Pengaturan yang tidak bisa dibaca (tanpa root) dilaporkan satu kali sebagai **Not verified** per mesin, tidak dianggap lulus.
+- Kategori rekomendasi baru `database` (filter di halaman Recommendations, lencana di dashboard).
+- Scan lama tanpa data database tidak mendapat temuan baru.
+
+## 17. Hardening OS berbasis CIS (belum di-commit)
+
+Kolom baru `server_scans.hardening_config`, parser `HardeningParser`, check di `Checks/Os`.
+
+- **Dibaca:** pengaturan kernel (sysctl), opsi sshd tambahan, izin file akun, akun berisiko, service berisiko, update otomatis, sinkronisasi waktu, AppArmor/SELinux, auditd.
+- **Check:**
+  - kernel: 6 pengaturan CIS (potongan 5, atau 10 bila 3 atau lebih salah)
+  - SSH: `PermitEmptyPasswords yes` (critical), `X11Forwarding`, `MaxAuthTries` lebih dari 4
+  - izin `/etc/shadow`, `/etc/gshadow`, `/etc/passwd`, `/etc/group`, `sshd_config`, `/etc/crontab`
+  - akun tanpa password (critical), akun lain dengan uid 0 (critical)
+  - telnet, rsh, FTP, TFTP aktif (critical), service lain yang tidak perlu (warning)
+  - update otomatis, waktu, AppArmor/SELinux (warning), auditd (advisory)
+- Hash password tidak pernah dibaca ke aplikasi: `/etc/shadow` hanya dicari field kosongnya di server.
+- Nama akun dari server divalidasi dan di-quote sebelum masuk ke perintah perbaikan.
+- Perbaikan SSH memakai file `00-server-hardening.conf` yang diurutkan pertama, karena sshd memakai nilai pertama yang ditemuinya.
+- Output kosong dari server berarti "tidak ada data hardening": tidak ada temuan dan tidak ada catatan "tidak terverifikasi".
+
+## 18. Pembacaan log lebih lengkap (belum di-commit)
+
+- **Log web server dibaca dari semua file yang cocok** (sampai 10 file, baris terbaru), bukan hanya `access.log` dan `error.log`. Situs yang punya log sendiri sekarang ikut terbaca.
+- **Sumber log baru:** Apache error, PHP-FPM, MySQL/MariaDB, PostgreSQL, Redis, Fail2ban. Tab log muncul otomatis di halaman server.
+- **Parser diperkaya:**
+  - auth: login berhasil, login root dengan password, login berhasil setelah banyak gagal dari IP yang sama (kemungkinan password tertebak), sudo gagal
+  - web access: path yang paling sering diprobe, banjir POST ke `wp-login.php` dan `xmlrpc.php`
+  - syslog: filesystem jadi read-only, task macet, segfault, service systemd gagal
+- **Rekomendasi dari log:** setiap temuan baru punya rekomendasi (kategori `log_issue`). Kebanyakan berisi perintah pemeriksaan, karena perbaikan yang tepat tergantung penyebabnya.
+- Test lama disesuaikan: tiruan SSH sekarang mengenali perintah log web server yang baru.
+
+## 19. Export laporan (belum di-commit)
+
+Tanpa dependency baru (aturan proyek: tidak mengubah dependency tanpa izin).
+
+- **Laporan cetak** per server: `/servers/{server}/report`. Halaman mandiri siap cetak, simpan sebagai PDF lewat tombol **Print / Save as PDF** di browser.
+- **CSV per server:** `/servers/{server}/report.csv`, satu baris per check.
+- **CSV seluruh server:** `/reports/servers.csv`, satu baris per server (skor, grade, jumlah rekomendasi terbuka).
+- Semua peran, termasuk viewer, bisa membuka laporan. Laporan **tidak memuat** perintah perbaikan, kredensial, atau teks log mentah.
+- Setiap export dicatat di audit log (`report.exported`).
+- **Keamanan CSV:** sel teks yang diawali `=`, `+`, `-`, `@` diberi apostrof di depan supaya Excel tidak menjalankannya sebagai rumus. Teks ini bisa berasal dari server yang discan. Angka asli (misalnya `-20`) tidak diubah.
+- Tombol export ada di halaman Scorecard server dan halaman Scoring.
+
+## 20. Perbaikan dari review keamanan bagian 16 sampai 19
+
+Review keamanan menemukan dua masalah di pembacaan log baru dan dua XSS lama. Semua sudah diperbaiki.
+
+- **Symlink di folder log.** Log dibaca sebagai root, padahal folder log PostgreSQL, Redis, dan MySQL bisa ditulisi akun service-nya. Akun itu bisa menaruh symlink ke `/etc/shadow` dan scan akan membacanya. Sekarang hanya file biasa yang dibaca. Setiap file dibuka dengan `dd iflag=nofollow` sehingga symlink ditolak saat file dibuka, tanpa celah race. Nama file dibaca per baris, jadi spasi atau `*` di nama file tidak lagi dipecah atau diekspansi. Yang dibaca maksimal 1 MB terakhir per file. Sudah diuji di bash sungguhan (WSL).
+- **Password di log database.** Pernyataan SQL yang gagal, misalnya `CREATE ROLE ... PASSWORD '...'`, ikut tercatat di log. Baris mentah log MySQL, PostgreSQL, dan Redis sekarang tidak disimpan. Temuannya tetap dihitung dari log lengkap. Di log lain, `PASSWORD '...'`, `IDENTIFIED BY '...'`, dan `password=...` disamarkan menjadi `<redacted>`.
+- **XSS di tombol Copy** (kode lama). Isi log bisa menjalankan JavaScript lewat `addslashes` di dalam template literal, misalnya dari User-Agent jahat di access log. Tombol Copy kini membaca teks dari atribut `data-copy`.
+- **XSS nama server di grafik dashboard** (kode lama). `{!! json_encode() !!}` diganti `@json()`.
+
+---
+
 ## Cara menjalankan
 
 Scan berjalan di **queue worker**, bukan di web server. Tanpa worker, scan tertahan di status *Queued*.
@@ -208,13 +278,16 @@ Scan berjalan di **queue worker**, bukan di web server. Tanpa worker, scan terta
 - perintah perbaikan untuk RHEL
 - tombol Cancel dan dialog progres di browser nyata (diuji lewat test PHP dan pemeriksaan sintaks JavaScript dengan Node)
 
-**Catatan dari scan pertama dengan audit baru:**
-- Skor keamanan kedua server turun ke 15 (batas bawah). Banyak aturan baru memotong 5–10 poin, jadi dua server dengan kondisi berbeda sama-sama tampil 15. Bobot skor perlu diseimbangkan, misalnya dengan batas potongan per kategori.
-- Pengecekan "hidden file" juga berlaku untuk server block yang hanya reverse proxy (tanpa folder web). Untuk yang seperti itu temuannya kurang relevan.
+**Sudah dikerjakan setelahnya:**
+- Potongan skor dibatasi 30 poin per kategori (`MAX_DEDUCTION_PER_CATEGORY`), jadi satu area dengan banyak temuan tidak lagi menjatuhkan skor ke batas bawah. Perlu dicek ulang pada scan berikutnya di server sungguhan.
+- Pengecekan "hidden file" dilewati untuk server block yang hanya reverse proxy (`proxy_pass` tanpa `root`/`alias`/`fastcgi_pass`).
+- `README.md` diperbarui: Laravel 13, queue worker, scheduler, dan cara membuat akun admin.
+- Test: 208 lulus.
 
-**Rencana berikutnya (belum dikerjakan):**
-- Pemeriksaan database: MySQL/MariaDB, PostgreSQL, Redis
-- Hardening OS berbasis CIS
-- Pembacaan log yang lebih lengkap
-- Export laporan
-- `README.md` masih usang: menyebut Laravel 11, admin/admin, dan belum menyebut queue worker serta scheduler
+**Rencana berikutnya:** semua item rencana sebelumnya sudah dikerjakan (bagian 16 sampai 19). Belum ada rencana baru.
+
+**Belum diuji di server sungguhan (bagian 16 sampai 19):**
+- semua perintah SSH baru (database, hardening, log baru) hanya diuji dengan keluaran palsu di test PHP
+- perintah perbaikan baru untuk database, kernel, SSH, dan hardening
+- tampilan laporan cetak di browser dan hasil "Save as PDF"
+- Migrasi `database_config` dan `hardening_config` sudah dijalankan di database lokal (23 November 2026).

@@ -1,6 +1,6 @@
 # Velzon Server Management & Performance Optimizer
 
-A web application built with **PHP 8.3 & Laravel 11** featuring an interface inspired by **[Themesbrand Velzon Analytics Dashboard](https://themesbrand.com/velzon/html/master/dashboard-analytics.html)**.
+A web application built with **PHP 8.3 & Laravel 13** featuring an interface inspired by **[Themesbrand Velzon Analytics Dashboard](https://themesbrand.com/velzon/html/master/dashboard-analytics.html)**.
 
 Designed for systems engineers, site reliability engineers (SRE), and DevOps teams to manage Linux servers over SSH, run deep configuration audits (*Nginx, Apache/httpd, PHP-FPM, SSH, Firewall, Fail2ban*), analyze real-time logs (*Access logs, Error logs, Auth brute-force logs, Kernel Syslog*), and receive **actionable speed and stability recommendations** with ready-to-run remediation scripts.
 
@@ -96,13 +96,20 @@ Simply execute the **`start-app.bat`** script in the project root:
 ```cmd
 start-app.bat
 ```
-*This script automatically ensures MySQL / MariaDB is running on port 3306 and starts `php artisan serve`.*
+*This script starts MariaDB, the queue worker, the scheduler and the web server.*
+
+Scans run in the **queue worker**, not in the web server. Without a worker, scans stay in *Queued*. To start each part by hand, use separate terminals:
+```cmd
+php artisan serve
+php artisan queue:work --timeout=660 --tries=1
+php artisan schedule:work
+```
+After changing PHP code, run `php artisan queue:restart` so the worker reloads it.
 
 Open your web browser and navigate to:
 ```
 http://127.0.0.1:8000
 ```
 
-### 🔐 Default Login Credentials:
-- **Username / Email**: `admin` *(or `admin@admin.com`)*
-- **Password**: `admin`
+### 🔐 Login:
+Set `ADMIN_SEED_PASSWORD` in `.env`, then run `php artisan db:seed --class=UserSeeder`. This creates the `admin` and `admin@admin.com` accounts. Without that variable the password is the insecure default `admin`, so always set it. Passwords need at least 10 characters with letters and numbers. Two-factor authentication (TOTP) can be enabled from *Account Security*.
