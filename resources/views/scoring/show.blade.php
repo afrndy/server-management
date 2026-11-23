@@ -29,8 +29,14 @@
                 <code>{{ $server->ip_address }}:{{ $server->ssh_port }}</code> &bull; {{ $server->os_info ?? 'Linux' }} &bull; Web Server: <span class="text-uppercase fw-semibold">{{ $server->web_server_type ?? 'None' }}</span>
             </p>
         </div>
-        @can('manage-servers')
         <div class="d-flex align-items-center gap-2">
+            <a href="{{ route('reports.server', $server) }}" target="_blank" rel="noopener" class="btn btn-light border">
+                <i class="ri-printer-line align-middle me-1"></i> Report (PDF)
+            </a>
+            <a href="{{ route('reports.server.csv', $server) }}" class="btn btn-light border">
+                <i class="ri-file-excel-2-line align-middle me-1"></i> CSV
+            </a>
+            @can('manage-servers')
             <a href="{{ route('servers.generate-script', $server) }}" class="btn btn-warning text-dark fw-semibold">
                 <i class="ri-terminal-box-line align-middle me-1"></i> Remediation Script
             </a>
@@ -40,8 +46,8 @@
                     <i class="ri-restart-line align-middle me-1"></i> Rescan via SSH
                 </button>
             </form>
+            @endcan
         </div>
-        @endcan
     </div>
 
     <!-- Main Score Banner -->

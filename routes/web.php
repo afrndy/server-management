@@ -5,6 +5,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\RecommendationController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ScanActivityController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerScoreController;
@@ -44,6 +45,11 @@ Route::middleware('auth')->group(function () {
     Route::get('scoring', [ServerScoreController::class, 'index'])->name('scoring.index');
     Route::get('scoring/{server}', [ServerScoreController::class, 'show'])->name('scoring.show');
     Route::get('recommendations', [RecommendationController::class, 'index'])->name('recommendations.index');
+
+    // Exports: printable report (save as PDF from the print dialog) and CSV files
+    Route::get('servers/{server}/report', [ReportController::class, 'server'])->name('reports.server');
+    Route::get('servers/{server}/report.csv', [ReportController::class, 'serverCsv'])->name('reports.server.csv');
+    Route::get('reports/servers.csv', [ReportController::class, 'fleetCsv'])->name('reports.fleet.csv');
 
     // Every user: own account security (two-factor authentication)
     Route::get('account/security', [AccountSecurityController::class, 'show'])->name('account.security');

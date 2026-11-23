@@ -11,6 +11,9 @@
             <p class="text-muted mb-0">Automated performance and security scorecards calculated from deep SSH configuration audits.</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            <a href="{{ route('reports.fleet.csv') }}" class="btn btn-light border">
+                <i class="ri-file-excel-2-line align-middle me-1"></i> Export CSV
+            </a>
             @can('manage-servers')
             <a href="{{ route('servers.create') }}" class="btn btn-primary">
                 <i class="ri-add-line align-middle me-1"></i> Add SSH Server
