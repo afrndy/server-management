@@ -442,11 +442,11 @@ class RecommendationEngineService
                 }
             }
 
-            // Whatever is left was not detected in this scan: the issue is gone.
-            if ($existing->isNotEmpty()) {
-                ServerRecommendation::whereKey($existing->pluck('id')->filter()->all())->delete();
-            }
-            ServerRecommendation::where('server_id', $server->id)->whereNull('rule_key')->delete();
+            // Whatever was not saved now was not detected in this scan: the issue is gone. This also removes
+            // older duplicates sharing a rule_key, which keyBy() above never sees.
+            ServerRecommendation::where('server_id', $server->id)
+                ->whereNotIn('id', array_map(fn (ServerRecommendation $rec): int => $rec->id, $saved))
+                ->delete();
 
             return $saved;
         });

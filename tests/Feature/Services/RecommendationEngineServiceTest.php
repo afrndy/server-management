@@ -78,6 +78,24 @@ class RecommendationEngineServiceTest extends TestCase
         $this->assertNull($this->firewallRecommendation($server));
     }
 
+    public function test_duplicate_findings_sharing_a_rule_key_are_all_removed_once_gone(): void
+    {
+        $server = Server::factory()->create();
+        foreach (['22 Failed Logins', '18 Failed Logins'] as $count) {
+            ServerRecommendation::create([
+                'server_id' => $server->id, 'category' => 'log_issue', 'severity' => 'critical',
+                'rule_key' => 'log_issue:log-alert-ssh-brute-force-attack-in-progress',
+                'title' => "Log Alert: SSH Brute-Force Attack In Progress ({$count})",
+                'description' => 'd', 'current_value' => 'c', 'recommended_value' => 'r', 'impact' => 'i', 'fix_command' => 'f',
+                'is_resolved' => false,
+            ]);
+        }
+
+        app(RecommendationEngineService::class)->generate($server, $this->scanWith($server, firewallActive: true));
+
+        $this->assertSame(0, ServerRecommendation::where('server_id', $server->id)->count());
+    }
+
     public function test_finding_with_changing_numbers_in_title_is_updated_in_place(): void
     {
         $server = Server::factory()->create();
