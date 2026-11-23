@@ -1,0 +1,220 @@
+# Catatan Pekerjaan
+
+Ringkasan semua perubahan yang dikerjakan pada aplikasi Velzon Server Management, berurutan dari yang pertama. Setiap bagian mencantumkan commit git-nya. Untuk detail kode, lihat `git show <commit>`.
+
+**Status akhir:** 206 test lulus. Seluruh teks antarmuka berbahasa Inggris.
+
+## Daftar isi
+
+1. [Perbaikan awal & akses root](#1-perbaikan-awal--akses-root-cf1610a)
+2. [Rule key rekomendasi](#2-rule-key-rekomendasi-9830f7c)
+3. [Host key SSH](#3-pin-host-key-ssh-f979fc2)
+4. [Audit log, scan background, kebijakan password](#4-audit-log-scan-background-kebijakan-password-1f0cbdb)
+5. [Scan terjadwal, retensi, grafik tren](#5-scan-terjadwal-retensi-grafik-tren-e49aa14)
+6. [Dukungan RHEL / AlmaLinux / Rocky](#6-dukungan-rhel--almalinux--rocky-280295a)
+7. [Alert email & Telegram](#7-alert-email--telegram-78d4f89)
+8. [2FA & pengerasan login](#8-2fa--pengerasan-login-0fb597a)
+9. [Audit konfigurasi modular](#9-audit-konfigurasi-modular-3dc2ad5)
+10. [Peringatan queue worker](#10-peringatan-queue-worker-ecca4c4)
+11. [Dialog progres scan](#11-dialog-progres-scan-02420de)
+12. [Halaman Scan Activity](#12-halaman-scan-activity-1479687)
+13. [Cancel scan](#13-cancel-scan-105d8bf)
+14. [Dialog progres muncul sekali](#14-dialog-progres-muncul-sekali-a058bda)
+15. [Perbaikan timeout perintah SSH](#15-perbaikan-timeout-perintah-ssh-7275b75)
+16. [Cara menjalankan](#cara-menjalankan)
+17. [Hal yang belum diuji / belum dikerjakan](#hal-yang-belum-diuji--belum-dikerjakan)
+
+---
+
+## 1. Perbaikan awal & akses root (`cf1610a`)
+
+- Seluruh temuan dari kajian awal proyek diperbaiki.
+- **Scan dengan user non-root.** Sebelumnya scan tanpa root diam-diam menghasilkan data kosong. Sekarang:
+  - Aplikasi mendeteksi cara mendapat root: login sebagai root, `sudo`, atau `su`.
+  - Form server punya pilihan **Automatic / sudo / su**, plus password untuk elevasi.
+  - Password diketik lewat PTY, tidak pernah ada di command line.
+  - Pemeriksaan yang tidak bisa dibaca ditandai **"Not verified"** dan tidak mengurangi skor.
+- Perbaikan keamanan:
+  - Kredensial tersimpan tidak lagi bisa bocor lewat `server_id` atau perubahan target pada tes koneksi.
+  - Pesan "Permission denied" di dalam isi log tidak lagi dianggap log tak terbaca.
+  - Perbaikan MySQL error 1093 saat pruning.
+- Teks bahasa Indonesia di antarmuka diganti ke bahasa Inggris.
+- Halaman login tidak lagi mengisi otomatis `admin`.
+
+## 2. Rule key rekomendasi (`9830f7c`)
+
+- Setiap rekomendasi punya `rule_key` yang stabil.
+- Tanda **Resolved** bertahan setelah scan ulang selama masalahnya masih terdeteksi. Temuan yang sudah tidak terdeteksi dihapus.
+
+## 3. Pin host key SSH (`f979fc2`)
+
+- Host key dicatat saat koneksi pertama (trust on first use), dengan sidik jari format OpenSSH `SHA256:`.
+- Jika host key berubah, koneksi **ditolak sebelum kredensial dikirim**. Kejadiannya dicatat sebagai event keamanan.
+- Admin bisa mereset host key yang dipercaya dari halaman server.
+
+## 4. Audit log, scan background, kebijakan password (`1f0cbdb`)
+
+- **Audit log** (khusus admin): siapa melakukan apa dan kapan, tanpa pernah menyimpan nilai rahasia.
+- **Scan di background** lewat queue database (job `ScanServer`, unik per server) sehingga browser tidak menunggu.
+- Kebijakan password: minimal 10 karakter, mengandung huruf dan angka.
+
+## 5. Scan terjadwal, retensi, grafik tren (`e49aa14`)
+
+- Scheduler: `servers:scan-all` (scan semua server) dan `scans:prune` (hapus riwayat lama) setiap hari.
+- Grafik tren skor performa dan keamanan di halaman scoring.
+- Konfigurasi di `config/monitoring.php`.
+
+## 6. Dukungan RHEL / AlmaLinux / Rocky (`280295a`)
+
+- Deteksi keluarga OS dari `/etc/os-release`.
+- Update keamanan dihitung lewat `dnf`/`yum updateinfo`.
+- Perintah perbaikan menyesuaikan keluarga OS (firewalld, `/etc/httpd`, `/etc/php.ini`, EPEL untuk fail2ban, dan seterusnya).
+
+## 7. Alert email & Telegram (`78d4f89`)
+
+- Alert dikirim untuk masalah kritis yang **baru** muncul, untuk server yang tidak bisa dijangkau (hanya saat transisi), dan untuk perubahan host key.
+- Perintah uji: `php artisan alerts:test`.
+- Konfigurasi lewat `.env` (`ALERT_MAIL_TO`, token Telegram).
+
+## 8. 2FA & pengerasan login (`0fb597a`)
+
+- 2FA TOTP (RFC 6238) dengan pencegahan replay kode dan kode pemulihan sekali pakai.
+- Secret 2FA disimpan terenkripsi.
+- Halaman *Account Security* dengan QR code. Admin bisa mereset 2FA pengguna lain.
+- Tantangan login 2FA kedaluwarsa dalam 5 menit.
+- Perbaikan `ExampleTest` supaya sesuai halaman login yang baru.
+
+## 9. Audit konfigurasi modular (`3dc2ad5`)
+
+Menjawab pertanyaan "bisakah aplikasi ini membaca konfigurasi dan memberi rekomendasi?".
+
+**Fondasi.** Folder `app/Services/ConfigAudit/`:
+- Satu class per aturan (`ConfigCheck`), dikumpulkan di `ConfigAuditor`.
+- Skor dan rekomendasi berasal dari class yang sama. Judul rekomendasi lama dipertahankan agar tanda Resolved tetap bertahan.
+- Menambah aturan baru = membuat satu class dan mendaftarkannya.
+
+**Nginx** (dari `nginx -T`, termasuk semua `include`), dicek per server block:
+- protokol TLS lemah
+- security headers
+- HTTPS dan redirect HTTP ke HTTPS
+- aturan blokir `.env`/`.git`
+- `autoindex`
+- `server_tokens`
+- ditambah aturan lama: gzip, worker, FastCGI buffers, `nginx -t`
+
+**Apache** (dari semua file yang benar-benar dimuat):
+- `ServerTokens`/`ServerSignature`
+- `TraceEnable`
+- `Timeout`
+- `KeepAlive`
+- `Options Indexes`
+- `SSLProtocol`
+- headers
+- HTTPS per VirtualHost
+
+**PHP / PHP-FPM:**
+- `php.ini` dibaca dari **FPM** (cadangan: CLI), bukan CLI saja.
+- Pool dibaca lewat `php-fpm -tt`.
+- Memori worker diukur, lalu `pm.max_children` dihitung dari RAM yang tersisa.
+- Pool yang mentok (dari log FPM) disarankan dinaikkan.
+- `pm.max_requests`, ukuran OPcache, `expose_php`, `display_errors`, `allow_url_include`, keamanan session, dan fungsi berbahaya.
+- Versi PHP yang sudah EOL.
+
+**TLS:** tanggal kedaluwarsa setiap sertifikat yang dirujuk vhost. Peringatan di bawah 30 hari, kritis di bawah 14 hari atau jika sudah kedaluwarsa.
+
+**Keamanan data:**
+- Dump konfigurasi hanya di-parse dan **tidak disimpan**, karena bisa memuat password.
+- Pool FPM tidak menyimpan nilai `env[...]`.
+- Satu bug serius ditemukan saat review dan diperbaiki: pendeteksi proses FPM bisa salah mengenali proses `sudo` miliknya sendiri.
+
+**UI:**
+- Tabel *Sites, HTTPS & Security Headers* dan tabel pool FPM beserta ukuran yang disarankan.
+- Status baru **Advisory** (tanpa potongan skor).
+- Kategori baru **TLS**.
+
+## 10. Peringatan queue worker (`ecca4c4`)
+
+- Jika scan menunggu di antrean lebih dari 1 menit, halaman server menampilkan peringatan bahwa queue worker tidak berjalan, lengkap dengan perintah untuk menyalakannya.
+
+## 11. Dialog progres scan (`02420de`)
+
+- Dialog lama memakai timer palsu dan hilang setelah redirect.
+- Sekarang scanner melaporkan tahap sebenarnya (kolom `scan_step`): connecting, system, services, security, config, logs, recommendations.
+- Dialog mengikuti scan sampai selesai, lalu memuat ulang hasilnya. Dialog tetap muncul setelah halaman di-refresh.
+- Tombol **Run in background** untuk menutup dialog.
+
+## 12. Halaman Scan Activity (`1479687`)
+
+- Menu baru **Scan Activity** dengan badge jumlah scan aktif.
+- Isi halaman (refresh otomatis tiap 3 detik):
+  - status queue worker (heartbeat): *Online*, *Busy*, atau *Not running*
+  - scan yang antre atau berjalan, dengan tahap saat ini, pemicu, dan peminta
+  - scan macet (lebih dari 30 menit) tetap tampil dengan tanda **Stalled**
+  - 25 scan terakhir dengan hasil, skor, durasi, dan pesan error
+- Badge Queued/Scanning di Server Fleet dan Dashboard. Tombol Scan dinonaktifkan selama scan berjalan.
+- Kolom baru: `scan_trigger` dan `scan_requested_by`. Audit log scan kini mencatat `duration_seconds`.
+
+## 13. Cancel scan (`105d8bf`)
+
+| Kondisi scan | Perilaku |
+|---|---|
+| Masih antre | Job dihapus dari antrean dan lock unik dilepas, langsung batal |
+| Sedang berjalan | Flag cancel diperiksa di setiap pergantian tahap. Scan berhenti sebelum hasil disimpan, jadi hasil sebelumnya tetap utuh |
+| Macet (worker mati) | Status yang tertinggal dibersihkan (tombol **Clear**) |
+
+- Pembatalan bukan error server: status tidak berubah dan tidak ada alert.
+- Tombol Cancel ada di dialog progres, halaman server, dan Scan Activity, hanya untuk operator dan admin.
+- Audit: `server.scan_cancel_requested` dan `server.scan_cancelled`.
+
+## 14. Dialog progres muncul sekali (`a058bda`)
+
+- Sebelumnya klik Scan membuka dialog, halaman reload, lalu dialog muncul lagi.
+- Tombol Scan kini mengirim lewat fetch tanpa reload. Form biasa tetap menjadi cadangan.
+
+## 15. Perbaikan timeout perintah SSH (`7275b75`)
+
+**Masalah** (terlihat di server AlmaLinux "simgos"): scan gagal dengan `Please close the channel (1) before trying to open it again`.
+
+**Penyebab:**
+- Batas 10 detik untuk koneksi ikut berlaku untuk setiap perintah.
+- Saat timeout, library SSH mengembalikan output setengah jadi **tanpa error** dan membiarkan channel terbuka. Perintah berikutnya lalu gagal.
+- Di server sudo/su, output yang terpotong bisa terbaca sebagai jawaban lengkap.
+
+**Perbaikan:**
+- Perintah punya timeout sendiri 120 detik setelah login.
+- Perintah yang benar-benar timeout melempar `CommandTimedOutException` (dengan nama perintahnya) dan channel-nya ditutup.
+
+**Bukti:** scan simgos di server sungguhan selesai dalam 14 detik.
+
+---
+
+## Cara menjalankan
+
+Scan berjalan di **queue worker**, bukan di web server. Tanpa worker, scan tertahan di status *Queued*.
+
+- Cara termudah: jalankan **`start-app.bat`**. Script ini menyalakan MariaDB, queue worker, scheduler, dan web server.
+- Manual, di terminal terpisah:
+  ```
+  php artisan serve
+  php artisan queue:work --timeout=660 --tries=1
+  php artisan schedule:work
+  ```
+- Setelah mengubah kode PHP, worker harus di-restart (`php artisan queue:restart`), karena worker tidak memuat ulang kode.
+
+## Hal yang belum diuji / belum dikerjakan
+
+**Belum diuji di server sungguhan:**
+- jalur `su` dengan PTY
+- perintah perbaikan untuk RHEL
+- tombol Cancel dan dialog progres di browser nyata (diuji lewat test PHP dan pemeriksaan sintaks JavaScript dengan Node)
+
+**Catatan dari scan pertama dengan audit baru:**
+- Skor keamanan kedua server turun ke 15 (batas bawah). Banyak aturan baru memotong 5–10 poin, jadi dua server dengan kondisi berbeda sama-sama tampil 15. Bobot skor perlu diseimbangkan, misalnya dengan batas potongan per kategori.
+- Pengecekan "hidden file" juga berlaku untuk server block yang hanya reverse proxy (tanpa folder web). Untuk yang seperti itu temuannya kurang relevan.
+
+**Rencana berikutnya (belum dikerjakan):**
+- Pemeriksaan database: MySQL/MariaDB, PostgreSQL, Redis
+- Hardening OS berbasis CIS
+- Pembacaan log yang lebih lengkap
+- Export laporan
+- `README.md` masih usang: menyebut Laravel 11, admin/admin, dan belum menyebut queue worker serta scheduler
