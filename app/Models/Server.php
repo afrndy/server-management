@@ -106,6 +106,11 @@ class Server extends Model
         return $this->hasMany(ServerRecommendation::class);
     }
 
+    public function recommendationEvents(): HasMany
+    {
+        return $this->hasMany(RecommendationEvent::class)->latest()->latest('id');
+    }
+
     public function logs(): HasMany
     {
         return $this->hasMany(ServerLog::class)->latest();

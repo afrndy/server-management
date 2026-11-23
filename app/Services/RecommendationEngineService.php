@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\RecommendationEvent;
 use App\Models\Server;
 use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
@@ -444,9 +445,16 @@ class RecommendationEngineService
 
             // Whatever was not saved now was not detected in this scan: the issue is gone. This also removes
             // older duplicates sharing a rule_key, which keyBy() above never sees.
-            ServerRecommendation::where('server_id', $server->id)
+            $stale = ServerRecommendation::where('server_id', $server->id)
                 ->whereNotIn('id', array_map(fn (ServerRecommendation $rec): int => $rec->id, $saved))
-                ->delete();
+                ->get();
+
+            // History: one entry per finding that disappeared (duplicates of a still-detected rule are only cleanup).
+            $stale->reject(fn (ServerRecommendation $rec): bool => $rec->rule_key !== null && isset($seen[$rec->rule_key]))
+                ->unique(fn (ServerRecommendation $rec): string => $rec->rule_key ?? 'id:'.$rec->id)
+                ->each(fn (ServerRecommendation $rec) => RecommendationEvent::record($rec, RecommendationEvent::NoLongerDetected));
+
+            ServerRecommendation::whereKey($stale->modelKeys())->delete();
 
             return $saved;
         });

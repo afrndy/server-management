@@ -313,6 +313,12 @@
             </a>
         </li>
         @endcan
+        <li class="nav-item">
+            <a class="nav-link fw-semibold" data-bs-toggle="tab" href="#tab-history" role="tab">
+                <i class="ri-history-line me-1"></i> Recommendation History
+                <span class="badge bg-secondary ms-1">{{ $server->recommendationEvents->count() }}</span>
+            </a>
+        </li>
     </ul>
 
     <!-- Tab Contents -->
@@ -1141,6 +1147,69 @@
                             </div>
                         @endforelse
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB: RECOMMENDATION HISTORY -->
+        <!-- ========================================== -->
+        <div class="tab-pane" id="tab-history" role="tabpanel">
+            <div class="card shadow-sm border">
+                <div class="card-header bg-white">
+                    <h5 class="card-title text-dark mb-1"><i class="ri-history-line text-primary"></i> Recommendation History</h5>
+                    <p class="text-muted fs-12 mb-0">Findings that were marked resolved, reopened, or no longer detected by a scan (newest first, last 200).</p>
+                </div>
+                <div class="card-body p-0">
+                    @if($server->recommendationEvents->isEmpty())
+                        <div class="p-5 text-center text-muted">
+                            <i class="ri-history-line fs-36 d-block mb-2"></i>
+                            <h6 class="fw-bold">No history yet</h6>
+                            <p class="fs-12 mb-0">Entries appear when a recommendation is marked resolved, reopened, or disappears after a scan.</p>
+                        </div>
+                    @else
+                        <div class="table-responsive">
+                            <table class="table table-nowrap align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="fs-12">When</th>
+                                        <th class="fs-12">Event</th>
+                                        <th class="fs-12">Recommendation</th>
+                                        <th class="fs-12">By</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($server->recommendationEvents as $event)
+                                        <tr>
+                                            <td class="fs-12">
+                                                {{ $event->created_at->format('Y-m-d H:i') }}
+                                                <div class="text-muted">{{ $event->created_at->diffForHumans() }}</div>
+                                            </td>
+                                            <td>
+                                                @switch($event->event)
+                                                    @case(\App\Models\RecommendationEvent::Resolved)
+                                                        <span class="badge badge-soft-success"><i class="ri-checkbox-circle-line"></i> Marked resolved</span>
+                                                        @break
+                                                    @case(\App\Models\RecommendationEvent::Reopened)
+                                                        <span class="badge badge-soft-warning"><i class="ri-arrow-go-back-line"></i> Reopened</span>
+                                                        @break
+                                                    @default
+                                                        <span class="badge badge-soft-info" title="The last scan no longer found this issue. Usually it was fixed; it can also mean the scan could not check it (no root access).">
+                                                            <i class="ri-search-eye-line"></i> No longer detected
+                                                        </span>
+                                                @endswitch
+                                            </td>
+                                            <td class="text-wrap">
+                                                <span class="fw-semibold text-dark fs-13">{{ $event->title }}</span>
+                                                <div class="fs-11 text-uppercase text-muted">{{ $event->category }}@if($event->severity) &middot; {{ $event->severity }}@endif</div>
+                                            </td>
+                                            <td class="fs-12">{{ $event->user_name ?? 'Scan' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>

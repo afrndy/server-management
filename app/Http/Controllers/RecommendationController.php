@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\RecommendationEvent;
 use App\Models\Server;
 use App\Models\ServerRecommendation;
 use App\Services\AuditLogger;
@@ -42,11 +43,17 @@ class RecommendationController extends Controller
         return view('recommendations.index', compact('recommendations'));
     }
 
-    public function toggleResolve(ServerRecommendation $recommendation)
+    public function toggleResolve(Request $request, ServerRecommendation $recommendation)
     {
         $recommendation->update([
             'is_resolved' => ! $recommendation->is_resolved,
         ]);
+
+        RecommendationEvent::record(
+            $recommendation,
+            $recommendation->is_resolved ? RecommendationEvent::Resolved : RecommendationEvent::Reopened,
+            $request->user()
+        );
 
         $this->audit->log(
             'recommendation.'.($recommendation->is_resolved ? 'resolved' : 'reopened'),

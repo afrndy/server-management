@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\Models\RecommendationEvent;
 use App\Models\Server;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
@@ -89,6 +90,21 @@ class RecommendationEngineServiceTest extends TestCase
         $engine->generate($server, $this->scanWith($server, firewallActive: true));
 
         $this->assertNull($this->firewallRecommendation($server));
+        $event = RecommendationEvent::where('server_id', $server->id)->sole();
+        $this->assertSame(RecommendationEvent::NoLongerDetected, $event->event);
+        $this->assertSame('security:enable-firewall', $event->rule_key);
+        $this->assertNull($event->user_name);
+    }
+
+    public function test_still_detected_findings_add_nothing_to_the_history(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+
+        $this->assertSame(0, RecommendationEvent::where('server_id', $server->id)->count());
     }
 
     public function test_duplicate_findings_sharing_a_rule_key_are_all_removed_once_gone(): void
@@ -107,6 +123,7 @@ class RecommendationEngineServiceTest extends TestCase
         app(RecommendationEngineService::class)->generate($server, $this->scanWith($server, firewallActive: true));
 
         $this->assertSame(0, ServerRecommendation::where('server_id', $server->id)->count());
+        $this->assertSame(1, RecommendationEvent::where('server_id', $server->id)->count());
     }
 
     public function test_finding_with_changing_numbers_in_title_is_updated_in_place(): void

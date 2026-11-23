@@ -4,6 +4,7 @@ namespace Tests\Feature\Http\Controllers;
 
 use App\Jobs\ScanServer;
 use App\Models\AuditLog;
+use App\Models\RecommendationEvent;
 use App\Models\Server;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
@@ -266,6 +267,18 @@ class ServerControllerTest extends TestCase
         $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
             ->assertOk()
             ->assertSeeInOrder(['Open Finding', 'Show / hide 1 resolved', 'resolved-recommendation d-none', 'Resolved Finding'], false);
+    }
+
+    public function test_history_tab_lists_resolved_and_no_longer_detected_findings(): void
+    {
+        $server = Server::factory()->create();
+        RecommendationEvent::factory()->for($server)->create(['title' => 'Enable Firewall', 'created_at' => now()->subHour()]);
+        RecommendationEvent::factory()->for($server)->resolvedBy('Budi Operator')->create(['title' => '<b>Hide Nginx Version</b>']);
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('Recommendation History')
+            ->assertSeeInOrder(['Marked resolved', '&lt;b&gt;Hide Nginx Version&lt;/b&gt;', 'Budi Operator', 'No longer detected', 'Enable Firewall', 'Scan'], false);
     }
 
     public function test_server_page_keeps_following_a_running_scan_after_refresh(): void

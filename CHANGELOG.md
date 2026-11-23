@@ -2,7 +2,7 @@
 
 Ringkasan semua perubahan yang dikerjakan pada aplikasi Velzon Server Management, berurutan dari yang pertama. Setiap bagian mencantumkan commit git-nya. Untuk detail kode, lihat `git show <commit>`.
 
-**Status akhir:** 301 test lulus. Seluruh teks antarmuka berbahasa Inggris.
+**Status akhir:** 307 test lulus. Seluruh teks antarmuka berbahasa Inggris.
 
 ## Daftar isi
 
@@ -267,6 +267,15 @@ Catatan lain dari scan (belum diubah):
 - simgos: pengaturan MySQL **Not verified**, karena root tidak bisa login ke MySQL tanpa password. Perilaku ini memang yang diharapkan.
 - simgos: rekomendasi "SSH Brute-Force Attack In Progress" muncul enam kali (satu per IP penyerang), dengan judul yang hanya berbeda di jumlah percobaan. Nama IP belum ditampilkan di judul.
 - ~~Di RHEL, kolom lokasi log tetap menampilkan path Debian.~~ Sudah diperbaiki: label lokasi log kini mencantumkan path Debian dan RHEL (misalnya `/var/log/auth.log, /var/log/secure`).
+
+## 22. Perbaikan lanjutan dan riwayat rekomendasi
+
+- **Perintah perbaikan SSH** (PermitRootLogin, PasswordAuthentication) kini ditulis ke `/etc/ssh/sshd_config.d/00-server-hardening.conf`. Mengubah `sshd_config` saja kalah oleh drop-in `01-permitrootlogin.conf` bawaan installer RHEL 9.
+- **Rekomendasi duplikat lama tidak pernah terhapus**, karena beberapa rekomendasi punya `rule_key` yang sama, misalnya peringatan brute-force SSH yang hanya beda angka. Sekarang semua rekomendasi yang tidak terdeteksi lagi dihapus.
+- **Peringatan dari log** kini diberi label "Suggested Command (check before running)", ditambah catatan bahwa peringatan bertahan selama kejadiannya masih ada di log. Baris baru di kotak perintah juga ditampilkan.
+- **Rekomendasi resolved disembunyikan** di halaman server, di balik tombol "Show / hide N resolved".
+- **Tab Recommendation History** di halaman server: daftar rekomendasi yang di-Mark Resolved (dengan nama penggunanya), di-Reopen, atau tidak terdeteksi lagi oleh scan. Disimpan di tabel baru `recommendation_events`. Riwayat Mark Resolved yang sudah ada di audit log ikut dipindahkan saat migrasi.
+- Label lokasi log mencantumkan path Debian dan RHEL. Label skor di Scan Activity ditulis lengkap (Performance, Security). Baris "Framework: Laravel 11" di footer dihapus.
 
 ---
 

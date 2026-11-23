@@ -89,7 +89,7 @@ class ServerController extends Controller
     {
         $server->load(['latestScan', 'recommendations' => function ($q) {
             $q->orderByRaw("CASE WHEN severity = 'critical' THEN 1 WHEN severity = 'warning' THEN 2 ELSE 3 END");
-        }, 'logs']);
+        }, 'logs', 'recommendationEvents' => fn ($q) => $q->limit(200)]);
 
         // Logs are ordered newest first; keep the newest entry per log type.
         $logsGrouped = $server->logs->unique('log_type')->keyBy('log_type');
