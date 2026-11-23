@@ -1,0 +1,192 @@
+<?php
+
+namespace Tests\Feature\Http\Controllers;
+
+use App\Models\Server;
+use App\Models\User;
+use App\Services\SshService;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Tests\TestCase;
+
+class ServerControllerTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function updatePayload(Server $server, array $overrides = []): array
+    {
+        return array_merge([
+            'name' => $server->name,
+            'ip_address' => $server->ip_address,
+            'ssh_port' => $server->ssh_port,
+            'ssh_username' => $server->ssh_username,
+            'auth_type' => $server->auth_type,
+            'ssh_password' => '',
+            'ssh_private_key' => '',
+            'ssh_key_passphrase' => '',
+            'privilege_mode' => $server->privilege_mode ?? 'auto',
+        ], $overrides);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function storePayload(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'web-01',
+            'ip_address' => '10.0.0.5',
+            'ssh_port' => 22,
+            'ssh_username' => 'budi',
+            'auth_type' => 'password',
+            'ssh_password' => 'login-pass',
+            'privilege_mode' => 'auto',
+        ], $overrides);
+    }
+
+    public function test_store_requires_root_password_for_su_mode(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $response = $this->actingAs($operator)->post(route('servers.store'), $this->storePayload(['privilege_mode' => 'su']));
+
+        $response->assertSessionHasErrors(['privilege_password' => 'The root password is required for the su method.']);
+        $this->assertDatabaseCount('servers', 0);
+    }
+
+    public function test_store_sudo_reusing_ssh_password_keeps_no_separate_secret(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $this->actingAs($operator)->post(route('servers.store'), $this->storePayload([
+            'privilege_mode' => 'sudo',
+            'sudo_use_ssh_password' => '1',
+            'privilege_password' => 'ignored',
+        ]));
+
+        $server = Server::sole();
+        $this->assertSame('sudo', $server->privilege_mode);
+        $this->assertTrue($server->sudo_use_ssh_password);
+        $this->assertNull($server->privilege_password);
+        $this->assertSame('login-pass', $server->elevationPassword());
+    }
+
+    public function test_store_su_mode_encrypts_and_uses_root_password(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $this->actingAs($operator)->post(route('servers.store'), $this->storePayload([
+            'privilege_mode' => 'su',
+            'privilege_password' => 'root-pass',
+        ]));
+
+        $server = Server::sole();
+        $this->assertSame('root-pass', $server->elevationPassword());
+        $this->assertNotSame('root-pass', $server->getRawOriginal('privilege_password'));
+    }
+
+    public function test_update_rejects_new_host_without_reentering_ssh_password(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5']);
+
+        $response = $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['ip_address' => '198.51.100.9']));
+
+        $response->assertSessionHasErrors(['ssh_password' => 'Host, port or username changed: please re-enter the SSH credentials.']);
+        $this->assertSame('10.0.0.5', $server->fresh()->ip_address);
+    }
+
+    public function test_update_switching_from_sudo_to_su_does_not_reuse_stored_sudo_password(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create([
+            'privilege_mode' => 'sudo',
+            'sudo_use_ssh_password' => false,
+            'privilege_password' => 'sudo-pass',
+        ]);
+
+        $response = $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['privilege_mode' => 'su']));
+
+        $response->assertSessionHasErrors(['privilege_password' => 'The root password is required for the su method.']);
+        $this->assertSame('sudo', $server->fresh()->privilege_mode);
+    }
+
+    public function test_connection_test_from_edit_form_uses_stored_secrets_for_same_target(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5', 'ssh_password' => 'stored-pass']);
+        $this->mock(SshService::class)->shouldReceive('testCredentials')->once()
+            ->withArgs(fn (array $params): bool => $params['ssh_password'] === 'stored-pass')
+            ->andReturn(['success' => true, 'message' => 'ok']);
+
+        $this->actingAs($operator)
+            ->postJson(route('servers.test-raw-connection'), $this->updatePayload($server, ['server_id' => $server->id]))
+            ->assertOk();
+    }
+
+    public function test_connection_test_never_sends_stored_secrets_to_a_different_host(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5', 'ssh_password' => 'stored-pass']);
+        $this->mock(SshService::class)->shouldReceive('testCredentials')->once()
+            ->withArgs(fn (array $params): bool => empty($params['ssh_password']))
+            ->andReturn(['success' => false, 'message' => 'auth failed']);
+
+        $this->actingAs($operator)
+            ->postJson(route('servers.test-raw-connection'), $this->updatePayload($server, [
+                'server_id' => $server->id,
+                'ip_address' => '198.51.100.9',
+            ]))
+            ->assertOk();
+    }
+
+    public function test_update_with_blank_secret_fields_keeps_stored_key_and_passphrase(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->withKey()->create();
+
+        $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['name' => 'renamed']))
+            ->assertRedirect(route('servers.show', $server));
+
+        $server->refresh();
+        $this->assertSame('renamed', $server->name);
+        $this->assertSame('dummy-private-key', $server->ssh_private_key);
+        $this->assertSame('original-passphrase', $server->ssh_key_passphrase);
+    }
+
+    public function test_new_private_key_without_passphrase_clears_old_passphrase(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->withKey()->create();
+
+        $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['ssh_private_key' => 'replacement-key']))
+            ->assertRedirect(route('servers.show', $server));
+
+        $server->refresh();
+        $this->assertSame('replacement-key', $server->ssh_private_key);
+        $this->assertNull($server->ssh_key_passphrase);
+    }
+
+    public function test_store_rejects_server_name_containing_a_line_break(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $response = $this->actingAs($operator)->post(route('servers.store'), [
+            'name' => "web\nrm -rf /",
+            'ip_address' => '10.0.0.5',
+            'ssh_port' => 22,
+            'ssh_username' => 'root',
+            'auth_type' => 'password',
+            'ssh_password' => 'secret',
+        ]);
+
+        $response->assertSessionHasErrors(['name' => 'The name field format is invalid.']);
+        $this->assertDatabaseCount('servers', 0);
+    }
+}

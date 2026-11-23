@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en" data-layout="vertical" data-topbar="light" data-sidebar="dark" data-sidebar-size="lg">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>@yield('title', 'Dashboard Analytics') - Velzon Server Manager &amp; Performance Optimizer</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Icons (RemixIcon & Bootstrap Icons) -->
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+
+    <!-- ApexCharts CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/apexcharts@3.49.0/dist/apexcharts.min.css" rel="stylesheet">
+
+    <!-- Velzon Inspired Theme CSS -->
+    <style>
+        :root {
+            --vz-body-bg: #f3f3f9;
+            --vz-body-color: #495057;
+            --vz-vertical-menu-bg: #1c202b;
+            --vz-vertical-menu-item-color: #878a99;
+            --vz-vertical-menu-item-hover-color: #ffffff;
+            --vz-vertical-menu-item-active-color: #ffffff;
+            --vz-topbar-bg: #ffffff;
+            --vz-primary: #405189;
+            --vz-primary-rgb: 64, 81, 137;
+            --vz-success: #0ab39c;
+            --vz-info: #299cdb;
+            --vz-warning: #f7b84b;
+            --vz-danger: #f06548;
+            --vz-dark: #212529;
+            --vz-card-border: #e9ebec;
+        }
+
+        body {
+            font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--vz-body-bg);
+            color: var(--vz-body-color);
+            overflow-x: hidden;
+            font-size: 0.875rem;
+        }
+
+        /* App Wrapper */
+        #layout-wrapper {
+            display: flex;
+            width: 100%;
+            min-height: 100vh;
+        }
+
+        /* Sidebar */
+        .app-menu {
+            width: 250px;
+            background: var(--vz-vertical-menu-bg);
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 1002;
+            transition: all 0.3s ease;
+            box-shadow: 0 2px 4px rgba(15, 34, 58, 0.12);
+            overflow-y: auto;
+        }
+
+        .navbar-brand-box {
+            height: 70px;
+            padding: 0 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            background: #181b24;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .brand-logo {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #fff;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            letter-spacing: 0.5px;
+        }
+
+        .brand-logo-icon {
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, #405189, #0ab39c);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-size: 1.1rem;
+        }
+
+        .sidebar-menu {
+            padding: 1.25rem 0;
+            list-style: none;
+            margin: 0;
+        }
+
+        .menu-title {
+            letter-spacing: .05em;
+            cursor: default;
+            font-size: 11px;
+            text-transform: uppercase;
+            color: #5b627b;
+            font-weight: 600;
+            padding: 12px 24px 6px;
+        }
+
+        .nav-link-custom {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 0.65rem 1.5rem;
+            color: var(--vz-vertical-menu-item-color);
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 0.88rem;
+            transition: all 0.2s ease;
+            border-left: 3px solid transparent;
+        }
+
+        .nav-link-custom:hover {
+            color: var(--vz-vertical-menu-item-hover-color);
+            background-color: rgba(255, 255, 255, 0.05);
+        }
+
+        .nav-link-custom.active {
+            color: #ffffff;
+            background: rgba(64, 81, 137, 0.25);
+            border-left-color: #0ab39c;
+        }
+
+        .nav-link-custom i {
+            font-size: 1.15rem;
+            width: 20px;
+        }
+
+        /* Main Content Container */
+        .main-content {
+            margin-left: 250px;
+            width: calc(100% - 250px);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.3s ease;
+        }
+
+        /* Topbar */
+        .page-topbar {
+            height: 70px;
+            background: var(--vz-topbar-bg);
+            border-bottom: 1px solid var(--vz-card-border);
+            padding: 0 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 1px 2px rgba(56, 65, 74, 0.08);
+        }
+
+        .page-content {
+            padding: 1.5rem;
+            flex-grow: 1;
+        }
+
+        /* Velzon Cards */
+        .card {
+            background-color: #fff;
+            border: 1px solid var(--vz-card-border);
+            border-radius: 0.45rem;
+            box-shadow: 0 1px 2px rgba(56, 65, 74, 0.05);
+            margin-bottom: 1.5rem;
+            transition: box-shadow 0.2s ease;
+        }
+
+        .card:hover {
+            box-shadow: 0 5px 12px rgba(56, 65, 74, 0.08);
+        }
+
+        .card-header {
+            background-color: transparent;
+            border-bottom: 1px solid var(--vz-card-border);
+            padding: 1rem 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            margin: 0;
+            color: #495057;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Badges */
+        .badge-soft-primary {
+            background-color: rgba(64, 81, 137, 0.12);
+            color: #405189;
+        }
+        .badge-soft-success {
+            background-color: rgba(10, 179, 156, 0.12);
+            color: #0ab39c;
+        }
+        .badge-soft-warning {
+            background-color: rgba(247, 184, 75, 0.15);
+            color: #c78d1f;
+        }
+        .badge-soft-danger {
+            background-color: rgba(240, 101, 72, 0.12);
+            color: #f06548;
+        }
+        .badge-soft-info {
+            background-color: rgba(41, 156, 219, 0.12);
+            color: #299cdb;
+        }
+
+        /* Avatar styles */
+        .avatar-sm {
+            width: 3rem;
+            height: 3rem;
+            border-radius: 0.35rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .avatar-xs {
+            width: 2rem;
+            height: 2rem;
+            border-radius: 0.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Terminal block */
+        .terminal-box {
+            background: #11141b;
+            color: #38ef7d;
+            font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+            font-size: 0.85rem;
+            border-radius: 6px;
+            padding: 1rem;
+            overflow-x: auto;
+            border: 1px solid #2b303c;
+        }
+
+        /* Pulsing Dot */
+        .pulse-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+        .pulse-online {
+            background-color: #0ab39c;
+            box-shadow: 0 0 0 0 rgba(10, 179, 156, 0.7);
+            animation: pulse-green 1.8s infinite;
+        }
+        .pulse-offline {
+            background-color: #f06548;
+            box-shadow: 0 0 0 0 rgba(240, 101, 72, 0.7);
+            animation: pulse-red 1.8s infinite;
+        }
+
+        @keyframes pulse-green {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(10, 179, 156, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 7px rgba(10, 179, 156, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(10, 179, 156, 0); }
+        }
+
+        @keyframes pulse-red {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(240, 101, 72, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 7px rgba(240, 101, 72, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(240, 101, 72, 0); }
+        }
+
+        @keyframes spin-scan {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Breadcrumb styling */
+        .page-title-box {
+            padding: 0 0 1.25rem 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .page-title-box h4 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            margin: 0;
+            color: #333;
+        }
+
+        /* Table custom */
+        .table-custom {
+            margin-bottom: 0;
+        }
+        .table-custom th {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            color: #878a99;
+            background-color: #f9fbfd;
+            border-bottom: 1px solid var(--vz-card-border);
+            padding: 0.75rem 1rem;
+        }
+        .table-custom td {
+            padding: 0.85rem 1rem;
+            vertical-align: middle;
+            border-bottom: 1px solid var(--vz-card-border);
+        }
+
+        footer {
+            padding: 1.25rem 1.5rem;
+            background-color: #fff;
+            border-top: 1px solid var(--vz-card-border);
+            font-size: 0.8rem;
+            color: #878a99;
+        }
+
+        /* Responsive */
+        @media (max-width: 991.98px) {
+            .app-menu {
+                margin-left: -250px;
+            }
+            .app-menu.show {
+                margin-left: 0;
+            }
+            .main-content {
+                margin-left: 0;
+                width: 100%;
+            }
+        }
+    </style>
+    @stack('styles')
+</head>
+<body>
+    <div id="layout-wrapper">
+        <!-- Sidebar Start -->
+        <div class="app-menu navbar-menu" id="sidebarMenu">
+            <div class="navbar-brand-box">
+                <a href="{{ route('dashboard') }}" class="brand-logo">
+                    <span class="brand-logo-icon">
+                        <i class="ri-pulse-fill"></i>
+                    </span>
+                    <span>VELZON <span class="badge bg-primary fs-10 px-1 py-0 fw-normal">OPS</span></span>
+                </a>
+            </div>
+
+            <ul class="sidebar-menu">
+                <li class="menu-title">Main Menu</li>
+                <li>
+                    <a href="{{ route('dashboard') }}" class="nav-link-custom {{ request()->routeIs('dashboard') ? 'active' : '' }}">
+                        <i class="ri-dashboard-2-line"></i>
+                        <span>Dashboard Analytics</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="{{ route('servers.index') }}" class="nav-link-custom {{ request()->routeIs('servers.*') ? 'active' : '' }}">
+                        <i class="ri-server-line"></i>
+                        <span>Server Fleet</span>
+                    </a>
+                </li>
+
+                <li class="menu-title">Analysis &amp; Tuning</li>
+                <li>
+                    <a href="{{ route('scoring.index') }}" class="nav-link-custom {{ request()->routeIs('scoring.*') ? 'active' : '' }}">
+                        <i class="ri-medal-line"></i>
+                        <span>Server Scoring</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="{{ route('recommendations.index') }}" class="nav-link-custom {{ request()->routeIs('recommendations.*') ? 'active' : '' }}">
+                        <i class="ri-flashlight-line"></i>
+                        <span>Speed Recommendations</span>
+                    </a>
+                </li>
+
+                <li class="menu-title">Audit Engine</li>
+                <li>
+                    <a href="{{ route('servers.index') }}" class="nav-link-custom">
+                        <i class="ri-shield-check-line"></i>
+                        <span>Security &amp; SSH Audit</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="{{ route('servers.index') }}" class="nav-link-custom">
+                        <i class="ri-file-list-3-line"></i>
+                        <span>Web &amp; System Log Analyzer</span>
+                    </a>
+                </li>
+                @can('manage-users')
+                <li class="menu-title">Administration</li>
+                <li>
+                    <a href="{{ route('users.index') }}" class="nav-link-custom {{ request()->routeIs('users.*') ? 'active' : '' }}">
+                        <i class="ri-user-settings-line"></i>
+                        <span>User Management</span>
+                    </a>
+                </li>
+                @endcan
+                <li class="menu-title">Account</li>
+                <li>
+                    <form action="{{ route('logout') }}" method="POST" id="sidebarLogoutForm">
+                        @csrf
+                        <a href="javascript:void(0);" onclick="document.getElementById('sidebarLogoutForm').submit();" class="nav-link-custom text-danger">
+                            <i class="ri-logout-box-r-line"></i>
+                            <span>Sign Out</span>
+                        </a>
+                    </form>
+                </li>
+            </ul>
+        </div>
+        <!-- Sidebar End -->
+
+        <!-- Main Content Wrapper -->
+        <div class="main-content">
+            <!-- Header Topbar -->
+            <header class="page-topbar">
+                <div class="d-flex align-items-center gap-3">
+                    <button class="btn btn-sm btn-icon btn-light d-lg-none" id="sidebarToggleBtn">
+                        <i class="ri-menu-2-line fs-18"></i>
+                    </button>
+                </div>
+
+                <div class="d-flex align-items-center gap-3">
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-light rounded-circle p-2" type="button" data-bs-toggle="dropdown">
+                            <i class="ri-notification-3-line fs-16 text-muted"></i>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end shadow p-2" style="width: 280px;">
+                            <h6 class="dropdown-header text-uppercase fs-11">System Notifications</h6>
+                            <div class="p-2 border-bottom">
+                                <p class="mb-0 fs-12 fw-medium text-dark"><i class="ri-checkbox-circle-line text-success me-1"></i> Audit Engine Ready</p>
+                                <small class="text-muted">SSH Scanner, Nginx, Apache &amp; Logs active.</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="dropdown">
+                        <button class="btn btn-light d-flex align-items-center gap-2 p-1 pe-2 border-0 bg-transparent" type="button" data-bs-toggle="dropdown">
+                            <div class="avatar-xs bg-primary text-white rounded-circle fw-bold fs-12">
+                                {{ strtoupper(substr(Auth::user()->name ?? 'AD', 0, 2)) }}
+                            </div>
+                            <div class="d-none d-md-block text-start">
+                                <div class="fw-semibold fs-13 text-dark">{{ Auth::user()->name ?? 'Admin' }}</div>
+                                <small class="text-muted fs-11">{{ Auth::user()->email ?? 'admin' }}</small>
+                            </div>
+                            <i class="ri-arrow-down-s-line text-muted"></i>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end shadow p-2" style="min-width: 190px;">
+                            <h6 class="dropdown-header text-uppercase fs-11">User Account</h6>
+                            <div class="dropdown-item-text fs-12 text-muted pb-2 border-bottom">
+                                Signed in as <strong class="text-dark">{{ Auth::user()->name ?? 'Admin' }}</strong>
+                            </div>
+                            @can('manage-users')
+                            <a class="dropdown-item rounded fs-13 py-2 mt-1 {{ request()->routeIs('users.*') ? 'text-primary' : '' }}" href="{{ route('users.index') }}">
+                                <i class="ri-user-settings-line me-2 text-primary"></i> User Management
+                            </a>
+                            @endcan
+                            <div class="dropdown-divider my-1"></div>
+                            <form action="{{ route('logout') }}" method="POST">
+                                @csrf
+                                <button type="submit" class="dropdown-item text-danger rounded fs-13 py-2">
+                                    <i class="ri-logout-box-r-line me-2"></i> Sign Out
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Page Content -->
+            <main class="page-content">
+                @if(session('success'))
+                    <div class="alert alert-success alert-dismissible fade show shadow-sm border-0 mb-3" role="alert">
+                        <div class="d-flex align-items-center">
+                            <i class="ri-checkbox-circle-fill fs-18 me-2"></i>
+                            <div>{{ session('success') }}</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                @endif
+
+                @if(session('warning'))
+                    <div class="alert alert-warning alert-dismissible fade show shadow-sm border-0 mb-3" role="alert">
+                        <div class="d-flex align-items-center">
+                            <i class="ri-alert-fill fs-18 me-2"></i>
+                            <div>{{ session('warning') }}</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                @endif
+
+                @if(session('error'))
+                    <div class="alert alert-danger alert-dismissible fade show shadow-sm border-0 mb-3" role="alert">
+                        <div class="d-flex align-items-center">
+                            <i class="ri-error-warning-fill fs-18 me-2"></i>
+                            <div>{{ session('error') }}</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                @endif
+
+                @yield('content')
+            </main>
+
+            <!-- Footer -->
+            <footer class="footer">
+                <div class="container-fluid">
+                    <div class="row align-items-center">
+                        <div class="col-sm-6 text-start">
+                            <span>2026 &copy; Velzon Server Management &amp; Speed Optimizer.</span>
+                        </div>
+                        <div class="col-sm-6 text-end">
+                            <span>Framework: <strong class="text-primary">Laravel 11</strong> | Database: <strong class="text-info">MySQL</strong> | Engine: <strong class="text-success">Pure SSH2</strong></span>
+                        </div>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    </div>
+
+    <!-- Global Server Scan Progress Modal -->
+    <div class="modal fade" id="globalScanModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+                <div class="modal-body p-4 text-center">
+                    <div class="mb-3">
+                        <div class="avatar-md mx-auto rounded-circle bg-light d-flex align-items-center justify-content-center text-primary" style="width: 64px; height: 64px;">
+                            <i class="ri-radar-fill fs-32 text-primary" style="animation: spin-scan 2s linear infinite;"></i>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-1" id="globalScanTitle">Scanning Server Configuration</h5>
+                    <p class="text-muted fs-13 mb-3" id="globalScanSubtitle">Connecting via SSH to audit system health, web servers, and logs...</p>
+                    
+                    <div class="progress mb-3" style="height: 10px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="globalScanProgressBar" role="progressbar" style="width: 20%;"></div>
+                    </div>
+
+                    <div class="p-3 bg-light rounded text-start fs-12 border">
+                        <div class="d-flex align-items-center mb-2" id="step1">
+                            <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                            <span class="text-dark fw-medium">1. Establishing secure SSH connection</span>
+                        </div>
+                        <div class="d-flex align-items-center mb-2 text-muted" id="step2">
+                            <i class="ri-time-line me-2"></i>
+                            <span>2. Auditing hardware, OS &amp; memory allocations</span>
+                        </div>
+                        <div class="d-flex align-items-center mb-2 text-muted" id="step3">
+                            <i class="ri-time-line me-2"></i>
+                            <span>3. Inspecting Nginx, Apache &amp; PHP OPcache</span>
+                        </div>
+                        <div class="d-flex align-items-center text-muted" id="step4">
+                            <i class="ri-time-line me-2"></i>
+                            <span>4. Analyzing logs &amp; computing performance scores</span>
+                        </div>
+                    </div>
+                    <small class="text-muted mt-3 d-block fs-11">Please wait while the remote diagnostics complete...</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap 5 JS Bundle -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- ApexCharts JS -->
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.49.0/dist/apexcharts.min.js"></script>
+
+    <script>
+        // Toggle mobile sidebar
+        const sidebarToggle = document.getElementById('sidebarToggleBtn');
+        const sidebar = document.getElementById('sidebarMenu');
+        if (sidebarToggle && sidebar) {
+            sidebarToggle.addEventListener('click', () => {
+                sidebar.classList.toggle('show');
+            });
+        }
+
+        // Copy to clipboard helper
+        function copyToClipboard(text, btnElement) {
+            navigator.clipboard.writeText(text).then(() => {
+                const originalHtml = btnElement.innerHTML;
+                btnElement.innerHTML = '<i class="ri-check-line"></i> Copied!';
+                btnElement.classList.remove('btn-outline-primary', 'btn-light');
+                btnElement.classList.add('btn-success');
+                setTimeout(() => {
+                    btnElement.innerHTML = originalHtml;
+                    btnElement.classList.remove('btn-success');
+                    btnElement.classList.add('btn-light');
+                }, 2000);
+            });
+        }
+
+        // Global Progress Indicator for Server Scan forms
+        document.addEventListener('DOMContentLoaded', function() {
+            document.querySelectorAll('form[action*="/scan"]').forEach(function(form) {
+                form.addEventListener('submit', function() {
+                    const btn = form.querySelector('button[type="submit"]') || form.querySelector('button');
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.style.pointerEvents = 'none';
+                        btn.innerHTML = '<span class="spinner-border spinner-border-sm text-success me-1" role="status"></span> Scanning...';
+                    }
+
+                    const modalEl = document.getElementById('globalScanModal');
+                    if (modalEl && typeof bootstrap !== 'undefined') {
+                        const serverName = form.getAttribute('data-server-name') || '';
+                        const titleEl = document.getElementById('globalScanTitle');
+                        if (titleEl && serverName) {
+                            titleEl.innerText = 'Scanning ' + serverName;
+                        }
+
+                        const modal = new bootstrap.Modal(modalEl);
+                        modal.show();
+
+                        const bar = document.getElementById('globalScanProgressBar');
+                        const step1 = document.getElementById('step1');
+                        const step2 = document.getElementById('step2');
+                        const step3 = document.getElementById('step3');
+                        const step4 = document.getElementById('step4');
+
+                        setTimeout(() => {
+                            if (bar) bar.style.width = '45%';
+                            if (step1) step1.innerHTML = '<i class="ri-checkbox-circle-fill text-success me-2 fs-15"></i> <span class="text-success fw-medium">1. SSH connection established</span>';
+                            if (step2) step2.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-2"></span> <span class="text-dark fw-medium">2. Auditing hardware, OS &amp; memory</span>';
+                        }, 1000);
+
+                        setTimeout(() => {
+                            if (bar) bar.style.width = '70%';
+                            if (step2) step2.innerHTML = '<i class="ri-checkbox-circle-fill text-success me-2 fs-15"></i> <span class="text-success fw-medium">2. OS &amp; resources audited</span>';
+                            if (step3) step3.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-2"></span> <span class="text-dark fw-medium">3. Inspecting Nginx, Apache &amp; PHP</span>';
+                        }, 2200);
+
+                        setTimeout(() => {
+                            if (bar) bar.style.width = '90%';
+                            if (step3) step3.innerHTML = '<i class="ri-checkbox-circle-fill text-success me-2 fs-15"></i> <span class="text-success fw-medium">3. Web servers &amp; OPcache verified</span>';
+                            if (step4) step4.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-2"></span> <span class="text-dark fw-medium">4. Analyzing logs &amp; calculating scores</span>';
+                        }, 3800);
+                    }
+                });
+            });
+
+            // Global Progress Indicator for Test SSH forms
+            document.querySelectorAll('form[action*="/test-connection"]').forEach(function(form) {
+                form.addEventListener('submit', function() {
+                    const btn = form.querySelector('button[type="submit"]') || form.querySelector('button');
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.style.pointerEvents = 'none';
+                        btn.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1" role="status"></span> Testing...';
+                    }
+                });
+            });
+        });
+    </script>
+    @stack('scripts')
+</body>
+</html>

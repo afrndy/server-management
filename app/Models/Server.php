@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+class Server extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'name',
+        'ip_address',
+        'ssh_port',
+        'ssh_username',
+        'auth_type',
+        'ssh_password',
+        'ssh_private_key',
+        'ssh_key_passphrase',
+        'privilege_mode',
+        'sudo_use_ssh_password',
+        'privilege_password',
+        'status',
+        'last_scanned_at',
+        'last_error',
+        'os_info',
+        'cpu_cores',
+        'ram_total_mb',
+        'ram_used_mb',
+        'disk_total_gb',
+        'disk_used_gb',
+        'load_average',
+        'uptime',
+        'web_server_type',
+        'performance_score',
+        'security_score',
+    ];
+
+    protected $casts = [
+        'ssh_password' => 'encrypted',
+        'ssh_private_key' => 'encrypted',
+        'ssh_key_passphrase' => 'encrypted',
+        'privilege_password' => 'encrypted',
+        'sudo_use_ssh_password' => 'boolean',
+        'last_scanned_at' => 'datetime',
+        'performance_score' => 'integer',
+        'security_score' => 'integer',
+        'cpu_cores' => 'integer',
+        'ram_total_mb' => 'integer',
+        'ram_used_mb' => 'integer',
+        'disk_total_gb' => 'float',
+        'disk_used_gb' => 'float',
+    ];
+
+    public function scans(): HasMany
+    {
+        return $this->hasMany(ServerScan::class)->latest('scanned_at');
+    }
+
+    public function latestScan(): HasOne
+    {
+        return $this->hasOne(ServerScan::class)->latestOfMany('scanned_at');
+    }
+
+    public function recommendations(): HasMany
+    {
+        return $this->hasMany(ServerRecommendation::class);
+    }
+
+    public function logs(): HasMany
+    {
+        return $this->hasMany(ServerLog::class)->latest();
+    }
+
+    /**
+     * Password to hand to sudo/su when elevating scan commands.
+     *
+     * For sudo, the SSH login password is reused when requested (and only
+     * when the login itself uses a password).
+     */
+    public function elevationPassword(): ?string
+    {
+        if ($this->privilege_mode === 'sudo' && $this->sudo_use_ssh_password && $this->auth_type === 'password') {
+            return $this->ssh_password;
+        }
+
+        return $this->privilege_password ?: null;
+    }
+
+    public function getRamUsagePercentageAttribute(): int
+    {
+        if (! $this->ram_total_mb || $this->ram_total_mb <= 0) {
+            return 0;
+        }
+
+        return (int) round(($this->ram_used_mb / $this->ram_total_mb) * 100);
+    }
+
+    public function getDiskUsagePercentageAttribute(): int
+    {
+        if (! $this->disk_total_gb || $this->disk_total_gb <= 0) {
+            return 0;
+        }
+
+        return (int) round(($this->disk_used_gb / $this->disk_total_gb) * 100);
+    }
+
+    public function getOverallScoreAttribute(): int
+    {
+        if (! $this->last_scanned_at) {
+            return 0;
+        }
+
+        return (int) round((($this->performance_score ?? 0) + ($this->security_score ?? 0)) / 2);
+    }
+
+    public function getGradeAttribute(): array
+    {
+        if (! $this->last_scanned_at) {
+            return [
+                'grade' => 'N/A',
+                'label' => 'Not Scanned',
+                'badge' => 'badge-soft-secondary',
+                'text_color' => 'text-secondary',
+                'bg_color' => '#f3f6f9',
+            ];
+        }
+
+        $score = $this->overall_score;
+
+        if ($score >= 90) {
+            return [
+                'grade' => 'A+',
+                'label' => 'Exceptional',
+                'badge' => 'badge-soft-success',
+                'text_color' => 'text-success',
+                'bg_color' => 'rgba(10, 179, 156, 0.1)',
+            ];
+        } elseif ($score >= 80) {
+            return [
+                'grade' => 'A',
+                'label' => 'Optimal',
+                'badge' => 'badge-soft-success',
+                'text_color' => 'text-success',
+                'bg_color' => 'rgba(10, 179, 156, 0.1)',
+            ];
+        } elseif ($score >= 70) {
+            return [
+                'grade' => 'B',
+                'label' => 'Good',
+                'badge' => 'badge-soft-info',
+                'text_color' => 'text-info',
+                'bg_color' => 'rgba(41, 156, 219, 0.1)',
+            ];
+        } elseif ($score >= 55) {
+            return [
+                'grade' => 'C',
+                'label' => 'Fair (Needs Tuning)',
+                'badge' => 'badge-soft-warning',
+                'text_color' => 'text-warning',
+                'bg_color' => 'rgba(247, 184, 75, 0.15)',
+            ];
+        } else {
+            return [
+                'grade' => 'D',
+                'label' => 'Critical (At Risk)',
+                'badge' => 'badge-soft-danger',
+                'text_color' => 'text-danger',
+                'bg_color' => 'rgba(240, 101, 72, 0.12)',
+            ];
+        }
+    }
+}

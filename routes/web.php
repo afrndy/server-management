@@ -1,0 +1,38 @@
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\RecommendationController;
+use App\Http\Controllers\ServerController;
+use App\Http\Controllers\ServerScoreController;
+use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
+
+// Authentication Routes
+Route::get('login', [AuthController::class, 'showLoginForm'])->name('login');
+Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+Route::post('logout', [AuthController::class, 'logout'])->name('logout');
+
+// Protected Routes (Requires Login)
+Route::middleware('auth')->group(function () {
+    // Operator & Admin: server changes, scans, terminal and remediation scripts
+    Route::middleware('can:manage-servers')->group(function () {
+        Route::post('servers/test-connection', [ServerController::class, 'testRawConnection'])->name('servers.test-raw-connection');
+        Route::resource('servers', ServerController::class)->except(['index', 'show']);
+        Route::post('servers/{server}/test-connection', [ServerController::class, 'testConnection'])->name('servers.test-connection');
+        Route::post('servers/{server}/scan', [ServerController::class, 'scan'])->name('servers.scan');
+        Route::post('servers/{server}/terminal', [ServerController::class, 'executeCommand'])->name('servers.terminal');
+        Route::get('servers/{server}/generate-script', [RecommendationController::class, 'generateScript'])->name('servers.generate-script');
+        Route::post('recommendations/{recommendation}/toggle', [RecommendationController::class, 'toggleResolve'])->name('recommendations.toggle');
+    });
+
+    // All roles (including viewer): read-only pages
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::resource('servers', ServerController::class)->only(['index', 'show']);
+    Route::get('scoring', [ServerScoreController::class, 'index'])->name('scoring.index');
+    Route::get('scoring/{server}', [ServerScoreController::class, 'show'])->name('scoring.show');
+    Route::get('recommendations', [RecommendationController::class, 'index'])->name('recommendations.index');
+
+    // Admin only: user management
+    Route::resource('users', UserController::class)->except(['show'])->middleware('can:manage-users');
+});

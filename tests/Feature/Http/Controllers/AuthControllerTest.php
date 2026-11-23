@@ -1,0 +1,59 @@
+<?php
+
+namespace Tests\Feature\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Tests\TestCase;
+
+class AuthControllerTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    public function test_active_user_logs_in_and_is_redirected_to_dashboard(): void
+    {
+        $user = User::factory()->create(['email' => 'ops@example.com']);
+
+        $response = $this->post('/login', ['username' => 'ops@example.com', 'password' => 'password']);
+
+        $response->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_inactive_user_is_rejected_with_deactivated_message(): void
+    {
+        User::factory()->inactive()->create(['email' => 'former@example.com']);
+
+        $response = $this->post('/login', ['username' => 'former@example.com', 'password' => 'password']);
+
+        $response->assertSessionHasErrors([
+            'username' => 'Your account has been deactivated. Please contact an administrator.',
+        ]);
+        $this->assertGuest();
+    }
+
+    public function test_username_admin_does_not_fall_back_to_admin_at_admin_com_account(): void
+    {
+        User::factory()->create(['email' => 'admin@admin.com']);
+
+        $response = $this->post('/login', ['username' => 'admin', 'password' => 'password']);
+
+        $response->assertSessionHasErrors([
+            'username' => 'The provided credentials do not match our records.',
+        ]);
+        $this->assertGuest();
+    }
+
+    public function test_login_returns_429_after_five_failed_attempts_within_a_minute(): void
+    {
+        User::factory()->create(['email' => 'ops@example.com']);
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->post('/login', ['username' => 'ops@example.com', 'password' => 'wrong'])
+                ->assertRedirect();
+        }
+
+        $this->post('/login', ['username' => 'ops@example.com', 'password' => 'wrong'])
+            ->assertTooManyRequests();
+    }
+}

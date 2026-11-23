@@ -1,0 +1,3 @@
+@echo off
+echo Starting MySQL / MariaDB Server on port 3306...
+"D:\mariadb\bin\mysqld.exe" --datadir="D:\mariadb\data" --console
