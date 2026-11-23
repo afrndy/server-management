@@ -166,4 +166,12 @@ class DatabaseParserTest extends TestCase
         $this->assertStringContainsString('requirepass <set>', $command);
         $this->assertStringNotContainsString('CONFIG GET', $command);
     }
+
+    public function test_mysql_login_uses_root_my_cnf_even_when_sudo_keeps_another_home(): void
+    {
+        $command = DatabaseParser::command();
+
+        $this->assertStringContainsString('if [ -r /root/.my.cnf ]; then m="mysql --defaults-extra-file=/root/.my.cnf"; fi', $command);
+        $this->assertStringContainsString('echo "@@mysql_anonymous"; $m --connect-timeout=5', $command);
+    }
 }

@@ -281,6 +281,35 @@ class ServerControllerTest extends TestCase
             ->assertSeeInOrder(['Marked resolved', '&lt;b&gt;Hide Nginx Version&lt;/b&gt;', 'Budi Operator', 'No longer detected', 'Enable Firewall', 'Scan'], false);
     }
 
+    public function test_unreadable_mysql_with_root_access_explains_the_database_login_instead_of_missing_root(): void
+    {
+        $server = Server::factory()->create();
+        ServerScan::create([
+            'server_id' => $server->id, 'scanned_at' => now(), 'system_config' => [],
+            'privilege_method' => 'sudo', 'incomplete_checks' => ['MySQL/MariaDB settings'],
+        ]);
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('the scan had root access (via sudo)')
+            ->assertSee('/root/.my.cnf')
+            ->assertDontSee('The scan ran without root access.');
+    }
+
+    public function test_scan_without_root_access_asks_for_sudo_or_su(): void
+    {
+        $server = Server::factory()->create();
+        ServerScan::create([
+            'server_id' => $server->id, 'scanned_at' => now(), 'system_config' => [],
+            'privilege_method' => 'none', 'incomplete_checks' => ['MySQL/MariaDB settings'],
+        ]);
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('The scan ran without root access.')
+            ->assertDontSee('/root/.my.cnf');
+    }
+
     public function test_server_page_keeps_following_a_running_scan_after_refresh(): void
     {
         $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now(), 'scan_step' => 'config']);

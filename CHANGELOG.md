@@ -2,7 +2,7 @@
 
 Ringkasan semua perubahan yang dikerjakan pada aplikasi Velzon Server Management, berurutan dari yang pertama. Setiap bagian mencantumkan commit git-nya. Untuk detail kode, lihat `git show <commit>`.
 
-**Status akhir:** 307 test lulus. Seluruh teks antarmuka berbahasa Inggris.
+**Status akhir:** 310 test lulus. Seluruh teks antarmuka berbahasa Inggris.
 
 ## Daftar isi
 
@@ -270,6 +270,7 @@ Catatan lain dari scan (belum diubah):
 
 ## 22. Perbaikan lanjutan dan riwayat rekomendasi
 
+- **Peringatan "ran without root access" yang salah.** Muncul padahal sudo berhasil, karena hanya MySQL yang menolak login root (akun root MySQL berpassword). Sekarang halaman server menyebut akses root berhasil dan menjelaskan cara memberi scan akun MySQL read-only lewat `/root/.my.cnf`. Scanner membaca file itu secara eksplisit (`--defaults-extra-file`), karena sudo/su tidak selalu memakai HOME=/root.
 - **Perintah perbaikan SSH** (PermitRootLogin, PasswordAuthentication) kini ditulis ke `/etc/ssh/sshd_config.d/00-server-hardening.conf`. Mengubah `sshd_config` saja kalah oleh drop-in `01-permitrootlogin.conf` bawaan installer RHEL 9.
 - **Rekomendasi duplikat lama tidak pernah terhapus**, karena beberapa rekomendasi punya `rule_key` yang sama, misalnya peringatan brute-force SSH yang hanya beda angka. Sekarang semua rekomendasi yang tidak terdeteksi lagi dihapus.
 - **Peringatan dari log** kini diberi label "Suggested Command (check before running)", ditambah catatan bahwa peringatan bertahan selama kejadiannya masih ada di log. Baris baru di kotak perintah juga ditampilkan.

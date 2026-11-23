@@ -38,8 +38,12 @@ class SettingsReadable extends DatabaseCheck
             'redis' => $data['config'] === null,
         };
 
+        $reason = $this->engine === 'mysql'
+            ? 'requires root access and a MySQL login for root (no password, or credentials in /root/.my.cnf).'
+            : 'requires root access (configure sudo/su in the server settings).';
+
         return $unreadable
-            ? $this->unverified($this->label($facts).' is installed but its settings could not be read: requires root access (configure sudo/su in the server settings).')
+            ? $this->unverified($this->label($facts).' is installed but its settings could not be read: '.$reason)
             : null;
     }
 }

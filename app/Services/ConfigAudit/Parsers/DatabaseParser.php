@@ -35,8 +35,10 @@ class DatabaseParser
             'if [ -n "$v" ]; then',
             '  echo "@@mysql $v"',
             '  echo "@@mysql_active"; systemctl is-active mariadb mysql mysqld 2>/dev/null | grep -m1 -x active',
-            "  echo \"@@mysql_variables\"; mysql --connect-timeout=5 -N -B -e \"SHOW GLOBAL VARIABLES WHERE Variable_name IN ({$mysqlVariables})\" 2>&1",
-            '  echo "@@mysql_anonymous"; mysql --connect-timeout=5 -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE user=\'\'" 2>&1',
+            // sudo/su do not always set HOME=/root, so credentials in /root/.my.cnf are passed explicitly.
+            '  m="mysql"; if [ -r /root/.my.cnf ]; then m="mysql --defaults-extra-file=/root/.my.cnf"; fi',
+            "  echo \"@@mysql_variables\"; \$m --connect-timeout=5 -N -B -e \"SHOW GLOBAL VARIABLES WHERE Variable_name IN ({$mysqlVariables})\" 2>&1",
+            '  echo "@@mysql_anonymous"; $m --connect-timeout=5 -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE user=\'\'" 2>&1',
             'fi',
             // PostgreSQL: settings and pg_hba.conf through the postgres OS account.
             'if command -v psql >/dev/null 2>&1 && ls -d /etc/postgresql /var/lib/pgsql >/dev/null 2>&1; then',

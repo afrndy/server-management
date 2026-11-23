@@ -89,7 +89,7 @@
 
         @if(! empty($scan->incomplete_checks))
             <h2>Not verified</h2>
-            <p class="muted">These checks could not be completed, mostly because root access is missing. They did not change the score.</p>
+            <p class="muted">These checks could not be completed, mostly because root access is missing (for MySQL/MariaDB: the database refused the root login). They did not change the score.</p>
             <ul>
                 @foreach($scan->incomplete_checks as $item)
                     <li>{{ $item }}</li>

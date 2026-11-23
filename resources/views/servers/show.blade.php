@@ -114,7 +114,22 @@
                 $privilegeLabels = ['root' => 'logged in as root', 'sudo' => 'via sudo', 'su' => 'via su'];
             @endphp
             @if($lastScan && $lastScan->privilege_method)
-                @if($incompleteChecks || $lastScan->privilege_method === 'none')
+                @if($lastScan->privilege_method !== 'none' && $incompleteChecks)
+                    <div class="alert alert-warning mt-3 mb-0 py-2 fs-12">
+                        <i class="ri-shield-user-line me-1"></i>
+                        <strong>Some settings could not be read:</strong>
+                        the scan had root access ({{ $privilegeLabels[$lastScan->privilege_method] ?? $lastScan->privilege_method }}), but these still failed: {{ implode(', ', $incompleteChecks) }}.
+                        @if(in_array('MySQL/MariaDB settings', $incompleteChecks, true))
+                            <div class="mt-1">
+                                MySQL refused the login of the server's root user, usually because the MySQL root account has a password.
+                                Give the scan its own read-only account in <code>/root/.my.cnf</code> (keep it <code>chmod 600</code>), then scan again:
+                                <div class="terminal-box mt-1">mysql -u root -p -e "CREATE USER 'audit'@'localhost' IDENTIFIED BY 'a-strong-password'; GRANT SELECT ON mysql.user TO 'audit'@'localhost';"
+printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my.cnf >/dev/null && sudo chmod 600 /root/.my.cnf</div>
+                                <div class="text-muted">If <code>/root/.my.cnf</code> already exists, add the lines to it instead of overwriting it.</div>
+                            </div>
+                        @endif
+                    </div>
+                @elseif($lastScan->privilege_method === 'none')
                     <div class="alert alert-warning mt-3 mb-0 py-2 fs-12">
                         <i class="ri-shield-user-line me-1"></i>
                         <strong>Last scan was incomplete:</strong>
