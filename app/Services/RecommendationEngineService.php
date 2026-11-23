@@ -6,6 +6,8 @@ use App\Models\Server;
 use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class RecommendationEngineService
 {
@@ -14,9 +16,6 @@ class RecommendationEngineService
      */
     public function generate(Server $server, ServerScan $scan): array
     {
-        // Delete older unresolved recommendations for this server to keep it fresh
-        ServerRecommendation::where('server_id', $server->id)->delete();
-
         $recommendations = [];
         $sys = $scan->system_config ?? [];
         $nginx = $scan->nginx_config ?? [];
@@ -285,13 +284,58 @@ class RecommendationEngineService
             }
         }
 
-        // Save recommendations to database
-        $saved = [];
-        foreach ($recommendations as $rec) {
-            $rec['server_id'] = $server->id;
-            $saved[] = ServerRecommendation::create($rec);
-        }
+        return $this->syncRecommendations($server, $recommendations);
+    }
 
-        return $saved;
+    /**
+     * Stable identity of a rule across scans. Titles carry live numbers
+     * ("RAM Usage (87%)"), so parenthesised details are ignored.
+     */
+    public static function ruleKey(string $category, string $title): string
+    {
+        return $category.':'.Str::slug(preg_replace('/\([^)]*\)/', '', $title));
+    }
+
+    /**
+     * Update findings in place instead of recreating them, so a "resolved" mark
+     * survives rescans. Findings no longer detected are removed.
+     *
+     * @param  array<int, array<string, mixed>>  $recommendations
+     * @return array<int, ServerRecommendation>
+     */
+    protected function syncRecommendations(Server $server, array $recommendations): array
+    {
+        return DB::transaction(function () use ($server, $recommendations): array {
+            $existing = ServerRecommendation::where('server_id', $server->id)->get()->keyBy('rule_key');
+            $saved = [];
+            $seen = [];
+
+            foreach ($recommendations as $rec) {
+                $key = self::ruleKey($rec['category'], $rec['title']);
+
+                // The same rule can fire from two sources (e.g. Nginx error + access log); keep one.
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+
+                $attributes = $rec + ['server_id' => $server->id, 'rule_key' => $key];
+
+                if ($current = $existing->pull($key)) {
+                    $current->update($attributes);
+                    $saved[] = $current;
+                } else {
+                    $saved[] = ServerRecommendation::create($attributes + ['is_resolved' => false]);
+                }
+            }
+
+            // Whatever is left was not detected in this scan: the issue is gone.
+            if ($existing->isNotEmpty()) {
+                ServerRecommendation::whereKey($existing->pluck('id')->filter()->all())->delete();
+            }
+            ServerRecommendation::where('server_id', $server->id)->whereNull('rule_key')->delete();
+
+            return $saved;
+        });
     }
 }

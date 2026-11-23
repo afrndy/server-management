@@ -1,0 +1,76 @@
+<?php
+
+namespace Tests\Feature\Services;
+
+use App\Models\Server;
+use App\Models\ServerRecommendation;
+use App\Models\ServerScan;
+use App\Services\RecommendationEngineService;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Tests\TestCase;
+
+class RecommendationEngineServiceTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    protected function scanWith(Server $server, bool $firewallActive, int $ramUsedMb = 1000): ServerScan
+    {
+        return ServerScan::create([
+            'server_id' => $server->id,
+            'scanned_at' => now(),
+            'system_config' => ['ram_total_mb' => 8000, 'ram_used_mb' => $ramUsedMb, 'swap_total_mb' => 2048],
+            'nginx_config' => ['installed' => false],
+            'apache_config' => ['installed' => false],
+            'php_config' => ['installed' => false],
+            'ssh_config' => ['permit_root_login' => 'no', 'password_authentication' => 'no', 'port' => 2222, 'is_default_port' => false],
+            'security_config' => ['firewall_active' => $firewallActive, 'fail2ban_active' => true, 'pending_security_updates' => 0],
+        ]);
+    }
+
+    protected function firewallRecommendation(Server $server): ?ServerRecommendation
+    {
+        return ServerRecommendation::where('server_id', $server->id)->where('rule_key', 'security:enable-firewall')->first();
+    }
+
+    public function test_resolved_mark_survives_rescan_when_issue_is_still_detected(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+        $this->firewallRecommendation($server)->update(['is_resolved' => true]);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+
+        $this->assertTrue($this->firewallRecommendation($server)->is_resolved);
+        $this->assertSame(1, ServerRecommendation::where('server_id', $server->id)->count());
+    }
+
+    public function test_finding_is_removed_once_the_issue_is_fixed(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+        $engine->generate($server, $this->scanWith($server, firewallActive: true));
+
+        $this->assertNull($this->firewallRecommendation($server));
+    }
+
+    public function test_finding_with_changing_numbers_in_title_is_updated_in_place(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: true, ramUsedMb: 7000));
+        $first = ServerRecommendation::where('server_id', $server->id)->sole();
+        $first->update(['is_resolved' => true]);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: true, ramUsedMb: 7500));
+
+        $current = ServerRecommendation::where('server_id', $server->id)->sole();
+        $this->assertSame($first->id, $current->id);
+        $this->assertStringContainsString('(94%)', $current->title);
+        $this->assertTrue($current->is_resolved);
+    }
+}

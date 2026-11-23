@@ -13,6 +13,7 @@ class ServerRecommendation extends Model
     protected $fillable = [
         'server_id',
         'category',
+        'rule_key',
         'severity',
         'title',
         'description',
