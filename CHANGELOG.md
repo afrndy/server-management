@@ -266,7 +266,7 @@ Bagian 16 sampai 20 diuji dengan scan nyata ke **simgos** (AlmaLinux 9.4, login 
 Catatan lain dari scan (belum diubah):
 - simgos: pengaturan MySQL **Not verified**, karena root tidak bisa login ke MySQL tanpa password. Perilaku ini memang yang diharapkan.
 - simgos: rekomendasi "SSH Brute-Force Attack In Progress" muncul enam kali (satu per IP penyerang), dengan judul yang hanya berbeda di jumlah percobaan. Nama IP belum ditampilkan di judul.
-- Di RHEL, kolom lokasi log tetap menampilkan path Debian (`/var/log/apache2/...`, `/var/log/auth.log`), padahal file yang dibaca adalah `/var/log/httpd/...` dan `/var/log/secure`. Ini hanya soal tampilan.
+- ~~Di RHEL, kolom lokasi log tetap menampilkan path Debian.~~ Sudah diperbaiki: label lokasi log kini mencantumkan path Debian dan RHEL (misalnya `/var/log/auth.log, /var/log/secure`).
 
 ---
 
