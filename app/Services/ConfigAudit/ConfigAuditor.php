@@ -3,7 +3,9 @@
 namespace App\Services\ConfigAudit;
 
 use App\Services\ConfigAudit\Checks\Apache;
+use App\Services\ConfigAudit\Checks\Database;
 use App\Services\ConfigAudit\Checks\Nginx;
+use App\Services\ConfigAudit\Checks\Os;
 use App\Services\ConfigAudit\Checks\Php;
 use App\Services\ConfigAudit\Checks\Tls;
 use App\Services\ConfigAudit\Checks\WebServer;
@@ -27,6 +29,15 @@ class ConfigAuditor
                 new WebServer\SecurityHeaders($server),
                 new WebServer\HttpsEnforcement($server),
                 new WebServer\DirectoryListing($server),
+            );
+        }
+
+        $databaseChecks = [];
+        foreach (['mysql', 'postgresql', 'redis'] as $engine) {
+            array_push(
+                $databaseChecks,
+                new Database\PublicListener($engine),
+                new Database\SettingsReadable($engine),
             );
         }
 
@@ -59,6 +70,24 @@ class ConfigAuditor
             new Php\SessionCookieHttpOnly,
             new Php\SessionStrictMode,
             new Php\DangerousFunctions,
+            ...$databaseChecks,
+            new Database\MysqlAnonymousUsers,
+            new Database\MysqlLocalInfile,
+            new Database\MysqlBufferPool,
+            new Database\PostgresqlTrustAuth,
+            new Database\PostgresqlSharedBuffers,
+            new Database\RedisPassword,
+            new Database\RedisMaxMemory,
+            new Os\KernelNetworkSettings,
+            new Os\SshExtraHardening,
+            new Os\AccountFilePermissions,
+            new Os\RiskyAccounts,
+            new Os\RiskyServices,
+            new Os\SystemServices('updates'),
+            new Os\SystemServices('time'),
+            new Os\SystemServices('mac'),
+            new Os\SystemServices('audit'),
+            new Os\SettingsReadable,
         ];
     }
 

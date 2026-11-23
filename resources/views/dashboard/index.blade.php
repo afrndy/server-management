@@ -216,6 +216,10 @@
                                                 <span class="badge badge-soft-warning"><i class="ri-shield-line"></i> Security</span>
                                             @elseif($rec->category === 'tls')
                                                 <span class="badge badge-soft-warning"><i class="ri-lock-line"></i> TLS</span>
+                                            @elseif($rec->category === 'hardening')
+                                                <span class="badge badge-soft-warning"><i class="ri-shield-keyhole-line"></i> Hardening</span>
+                                            @elseif($rec->category === 'database')
+                                                <span class="badge badge-soft-secondary"><i class="ri-database-2-line"></i> Database</span>
                                             @elseif($rec->category === 'log_issue')
                                                 <span class="badge badge-soft-danger"><i class="ri-alert-line"></i> Log Alert</span>
                                             @else

@@ -31,7 +31,7 @@ class ServerScoringServiceTest extends TestCase
         $this->assertSame(0, $audit['total_deductions']);
     }
 
-    public function test_scores_are_floored_at_minimum_while_deductions_are_reported_in_full(): void
+    public function test_performance_is_floored_at_minimum_and_security_loss_is_capped_per_category(): void
     {
         $audit = (new ServerScoringService)->audit(
             ['ram_total_mb' => 2000, 'ram_used_mb' => 1900, 'swap_total_mb' => 0, 'cpu_cores' => 4],
@@ -43,9 +43,8 @@ class ServerScoringServiceTest extends TestCase
         );
 
         $this->assertSame(15, $audit['performance_score']);
-        $this->assertSame(15, $audit['security_score']);
-        // 115 performance + 100 security points deducted before clamping.
-        $this->assertSame(215, $audit['total_deductions']);
+        // Security loses at most 30 points each from SSH and host checks.
+        $this->assertSame(40, $audit['security_score']);
     }
 
     public function test_unreadable_values_are_marked_not_verified_without_penalty(): void
@@ -76,7 +75,18 @@ class ServerScoringServiceTest extends TestCase
 
         $audit = (new ServerScoringService)->audit($sys, $nginx, $apache, $php, [], []);
 
-        $this->assertSame(15, $audit['security_score']);
+        $this->assertSame(40, $audit['security_score']);
+    }
+
+    public function test_one_category_cannot_remove_more_than_its_cap(): void
+    {
+        [$sys, $nginx, $apache, $php, $ssh, $sec] = $this->hardenedServer();
+        $ssh = ['permit_root_login' => 'yes', 'password_authentication' => 'yes', 'port' => 22, 'is_default_port' => true];
+
+        $audit = (new ServerScoringService)->audit($sys, $nginx, $apache, $php, $ssh, $sec);
+
+        $this->assertSame(70, $audit['security_score']);
+        $this->assertSame(30, $audit['total_deductions']);
     }
 
     public function test_lowercase_php_memory_limit_is_still_penalized(): void

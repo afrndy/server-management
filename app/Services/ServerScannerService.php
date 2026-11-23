@@ -7,6 +7,8 @@ use App\Models\Server;
 use App\Models\ServerScan;
 use App\Services\ConfigAudit\Parsers\ApacheConfigParser;
 use App\Services\ConfigAudit\Parsers\CertificateParser;
+use App\Services\ConfigAudit\Parsers\DatabaseParser;
+use App\Services\ConfigAudit\Parsers\HardeningParser;
 use App\Services\ConfigAudit\Parsers\NginxConfigParser;
 use App\Services\ConfigAudit\Parsers\PhpRuntimeParser;
 use Carbon\Carbon;
@@ -23,6 +25,8 @@ class ServerScannerService
         protected ApacheConfigParser $apacheParser,
         protected PhpRuntimeParser $phpParser,
         protected CertificateParser $certificateParser,
+        protected DatabaseParser $databaseParser,
+        protected HardeningParser $hardeningParser,
     ) {}
 
     /**
@@ -70,6 +74,12 @@ class ServerScannerService
             // Not stored in raw_output: pool dumps can contain env[] secrets.
             $phpRuntime = $this->sshService->executePrivileged(PhpRuntimeParser::command());
 
+            // 4b. Databases: MySQL/MariaDB, PostgreSQL, Redis. Not stored raw, the Redis password line is masked on the server.
+            $databaseRuntime = $this->sshService->executePrivileged(DatabaseParser::command());
+
+            // 4c. OS hardening facts (CIS): kernel settings, account files, risky services. Only names, modes and yes/no values are kept.
+            $hardeningRuntime = $this->sshService->executePrivileged(HardeningParser::command());
+
             // 5. SSH & Security inspection
             $this->enterStage($server, 'security');
             // As root, `sshd -T` prints the effective config (drop-ins and Match defaults resolved).
@@ -97,6 +107,8 @@ class ServerScannerService
             $parsedNginx = $this->parseNginx($raw);
             $parsedApache = $this->parseApache($raw);
             $parsedPhp = $this->phpParser->parse($phpRuntime);
+            $parsedDatabase = $this->databaseParser->parse($databaseRuntime);
+            $parsedHardening = $this->hardeningParser->parse($hardeningRuntime);
             $parsedSsh = $this->parseSsh($raw, (int) $server->ssh_port);
             $parsedSecurity = $this->parseSecurity($raw);
 
@@ -113,7 +125,7 @@ class ServerScannerService
             }
             [$parsedNginx, $parsedApache] = $this->attachCertificates($parsedNginx, $parsedApache);
 
-            $incompleteChecks = $this->collectIncompleteChecks($parsedNginx, $parsedApache, $parsedPhp, $parsedSsh, $parsedSecurity);
+            $incompleteChecks = $this->collectIncompleteChecks($parsedNginx, $parsedApache, $parsedPhp, $parsedSsh, $parsedSecurity, $parsedDatabase, $parsedHardening);
 
             // Read & analyze logs (before anything is saved, so a cancel still leaves the last scan intact)
             $this->enterStage($server, 'logs');
@@ -134,7 +146,7 @@ class ServerScannerService
             }
 
             // Calculate Scores
-            $audit = $this->scoringService->audit($parsedSystem, $parsedNginx, $parsedApache, $parsedPhp, $parsedSsh, $parsedSecurity);
+            $audit = $this->scoringService->audit($parsedSystem, $parsedNginx, $parsedApache, $parsedPhp, $parsedSsh, $parsedSecurity, $parsedDatabase, $parsedHardening);
             $scores = [
                 'performance' => $audit['performance_score'],
                 'security' => $audit['security_score'],
@@ -148,6 +160,8 @@ class ServerScannerService
                 'nginx_config' => $parsedNginx,
                 'apache_config' => $parsedApache,
                 'php_config' => $parsedPhp,
+                'database_config' => $parsedDatabase,
+                'hardening_config' => $parsedHardening,
                 'ssh_config' => $parsedSsh,
                 'security_config' => $parsedSecurity,
                 'raw_output' => $raw,
@@ -480,7 +494,7 @@ class ServerScannerService
      *
      * @return array<int, string>
      */
-    protected function collectIncompleteChecks(array $nginx, array $apache, array $php, array $ssh, array $security): array
+    protected function collectIncompleteChecks(array $nginx, array $apache, array $php, array $ssh, array $security, array $database = [], array $hardening = []): array
     {
         $incomplete = [];
 
@@ -504,6 +518,23 @@ class ServerScannerService
         }
         if (is_array($php['fpm'] ?? null) && $php['fpm']['pools'] === null) {
             $incomplete[] = 'PHP-FPM pool configuration (php-fpm -tt)';
+        }
+
+        if ($hardening !== [] && ($hardening['sshd'] === null || $hardening['empty_password_accounts'] === null)) {
+            $incomplete[] = 'OS hardening settings (sshd -T, /etc/shadow)';
+        }
+
+        $databaseNames = ['mysql' => 'MySQL/MariaDB', 'postgresql' => 'PostgreSQL', 'redis' => 'Redis'];
+        foreach ($databaseNames as $engine => $label) {
+            $data = $database[$engine] ?? [];
+            $unreadable = ! empty($data['installed']) && match ($engine) {
+                'mysql' => $data['variables'] === null || $data['anonymous_users'] === null,
+                'postgresql' => $data['settings'] === null || $data['hba_trust'] === null,
+                'redis' => $data['config'] === null,
+            };
+            if ($unreadable) {
+                $incomplete[] = "{$label} settings";
+            }
         }
 
         $certificates = [...($nginx['certificates'] ?? []), ...($apache['certificates'] ?? [])];

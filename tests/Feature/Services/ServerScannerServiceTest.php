@@ -8,6 +8,7 @@ use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
 use App\Services\ServerScannerService;
+use App\Services\ServerScoringService;
 use App\Services\SshService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Mockery;
@@ -50,7 +51,7 @@ class ServerScannerServiceTest extends TestCase
         $asRoot = function (string $command) use ($unprivileged): string {
             return match (true) {
                 str_contains($command, 'ufw status') => 'Status: active',
-                str_contains($command, 'sshd -T') => "permitrootlogin no\npasswordauthentication no\nport 2222",
+                str_contains($command, 'sshd -T') && ! str_contains($command, '@@sysctl') => "permitrootlogin no\npasswordauthentication no\nport 2222",
                 str_contains($command, '/var/log/auth.log') => 'not_found',
                 default => $unprivileged($command),
             };
@@ -177,6 +178,91 @@ class ServerScannerServiceTest extends TestCase
         $this->assertContains('Enable HTTPS for Sites Served Over Plain HTTP (Nginx)', $titles);
         $this->assertContains('Hide the Nginx Version (server_tokens off)', $titles);
         $this->assertContains('Hide the PHP Version (expose_php = Off)', $titles);
+    }
+
+    public function test_scan_audits_databases_and_never_stores_the_redis_password(): void
+    {
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            '@@listen' => implode("\n", [
+                '@@listen', '0.0.0.0:6379',
+                '@@redis', 'Redis server v=7.0.15 sha=00000000:0',
+                '@@redis_active', 'active',
+                '@@redis_config', 'read', 'bind 0.0.0.0', 'protected-mode no', 'requirepass <set>',
+            ]),
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertTrue($scan->database_config['redis']['installed']);
+        $this->assertSame('public', $scan->database_config['exposure']['redis']);
+        $this->assertFalse($scan->database_config['mysql']['installed']);
+        $this->assertSame([], $scan->incomplete_checks);
+        $this->assertContains('Redis Network Exposure', array_column($this->auditNames($scan), 'name'));
+        $this->assertTrue(
+            ServerRecommendation::where('server_id', $server->id)->where('category', 'database')->where('title', 'Restrict Redis to Localhost')->exists()
+        );
+    }
+
+    public function test_scan_without_root_flags_unreadable_database_settings(): void
+    {
+        $this->fakeRemoteServer(hasRoot: false, extraOutputs: [
+            '@@listen' => "@@mysql mysqld  Ver 8.0.36 for Linux\n@@mysql_active\nactive\n@@mysql_variables\nERROR 1045 (28000): Access denied\n@@mysql_anonymous\nERROR 1045 (28000): Access denied\n",
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertContains('MySQL/MariaDB settings', $scan->incomplete_checks);
+        $this->assertNull($scan->database_config['mysql']['variables']);
+    }
+
+    public function test_scan_stores_hardening_facts_and_recommends_fixes(): void
+    {
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            '@@sysctl' => implode("\n", [
+                '@@sysctl', 'kernel.randomize_va_space = 2',
+                '@@sshd', 'permitemptypasswords yes', 'maxauthtries 4',
+                '@@files', '640 root /etc/shadow',
+                '@@uid0', '@@emptypw', 'read',
+                '@@services', 'telnet.socket',
+                '@@updates', 'enabled', '@@timesync', 'yes', '@@mac', 'apparmor', '@@auditd', 'active',
+            ]),
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertSame(['telnet.socket'], $scan->hardening_config['risky_services']);
+        $this->assertSame('yes', $scan->hardening_config['sshd']['permitemptypasswords']);
+        $this->assertSame([], $scan->incomplete_checks);
+        $titles = ServerRecommendation::where('server_id', $server->id)->where('category', 'hardening')->pluck('title')->all();
+        $this->assertContains('Refuse Empty Passwords in SSH', $titles);
+        $this->assertContains('Stop Unnecessary Network Services', $titles);
+    }
+
+    public function test_scan_without_root_flags_unreadable_hardening_settings(): void
+    {
+        $this->fakeRemoteServer(hasRoot: false, extraOutputs: [
+            '@@sysctl' => "@@sysctl\nkernel.randomize_va_space = 2\n@@sshd\n@@files\n@@uid0\n@@emptypw\n@@services\n@@updates\nenabled\n@@timesync\nyes\n@@mac\napparmor\n@@auditd\nactive\n",
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertContains('OS hardening settings (sshd -T, /etc/shadow)', $scan->incomplete_checks);
+        $this->assertNull($scan->hardening_config['sshd']);
+        $this->assertNull($scan->hardening_config['empty_password_accounts']);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function auditNames(ServerScan $scan): array
+    {
+        $audit = app(ServerScoringService::class)->auditScan($scan);
+
+        return [...$audit['security'], ...$audit['performance']];
     }
 
     public function test_cancel_request_stops_the_scan_at_the_next_stage_without_saving_anything(): void

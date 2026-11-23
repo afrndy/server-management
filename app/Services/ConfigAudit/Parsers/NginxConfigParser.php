@@ -113,8 +113,16 @@ class NginxConfigParser
         $certificates = [];
         $redirectsToHttps = false;
         $deniesHiddenFiles = false;
+        $hasProxyPass = false;
+        $servesLocalFiles = false;
         foreach (ConfigDump::walk($block) as $entry) {
             $node = $entry['node'];
+            if ($node['name'] === 'proxy_pass') {
+                $hasProxyPass = true;
+            }
+            if (in_array($node['name'], ['root', 'alias', 'fastcgi_pass'], true)) {
+                $servesLocalFiles = true;
+            }
             if ($node['name'] === 'ssl_certificate' && isset($node['args'][0]) && ! str_contains($node['args'][0], '$')) {
                 $certificates[] = $node['args'][0];
             }
@@ -143,6 +151,7 @@ class NginxConfigParser
             'headers' => $headers,
             'redirects_to_https' => $redirectsToHttps,
             'denies_hidden_files' => $deniesHiddenFiles,
+            'proxy_only' => $hasProxyPass && ! $servesLocalFiles,
             'certificates' => array_values(array_unique($certificates)),
             'file' => $server['file'],
         ];

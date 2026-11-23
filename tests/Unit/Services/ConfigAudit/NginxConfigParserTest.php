@@ -95,6 +95,30 @@ NGINX;
         $this->assertTrue($shop['denies_hidden_files']);
     }
 
+    public function test_flags_reverse_proxy_only_server_blocks(): void
+    {
+        $dump = <<<'NGINX'
+# configuration file /etc/nginx/nginx.conf:
+http {
+    server {
+        listen 80;
+        server_name api.example.com;
+        location / { proxy_pass http://127.0.0.1:3000; }
+    }
+    server {
+        listen 8080;
+        server_name app.example.com;
+        root /var/www/app;
+        location / { proxy_pass http://127.0.0.1:3000; }
+    }
+}
+NGINX;
+        $parsed = (new NginxConfigParser)->parse($dump, '1.24.0');
+
+        $this->assertTrue($this->vhost($parsed, 'api.example.com', 80)['proxy_only']);
+        $this->assertFalse($this->vhost($parsed, 'app.example.com', 8080)['proxy_only']);
+    }
+
     public function test_server_add_header_replaces_inherited_http_headers(): void
     {
         $parsed = (new NginxConfigParser)->parse(self::DUMP, '1.24.0');

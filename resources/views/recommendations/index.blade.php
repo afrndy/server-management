@@ -23,6 +23,8 @@
                         <option value="apache" {{ request('category') === 'apache' ? 'selected' : '' }}>Apache</option>
                         <option value="php" {{ request('category') === 'php' ? 'selected' : '' }}>PHP / FPM</option>
                         <option value="tls" {{ request('category') === 'tls' ? 'selected' : '' }}>TLS / Certificates</option>
+                        <option value="hardening" {{ request('category') === 'hardening' ? 'selected' : '' }}>OS Hardening (CIS)</option>
+                        <option value="database" {{ request('category') === 'database' ? 'selected' : '' }}>Database</option>
                         <option value="security" {{ request('category') === 'security' ? 'selected' : '' }}>Security &amp; SSH</option>
                         <option value="resource" {{ request('category') === 'resource' ? 'selected' : '' }}>Resource / RAM</option>
                         <option value="log_issue" {{ request('category') === 'log_issue' ? 'selected' : '' }}>Log Error Alert</option>

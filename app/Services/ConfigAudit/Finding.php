@@ -23,7 +23,7 @@ final class Finding
     ) {}
 
     /**
-     * @return array{name: string, status: string, penalty: int, detail: string}
+     * @return array{name: string, status: string, penalty: int, detail: string, category: string}
      */
     public function toScoreEntry(): array
     {
@@ -32,6 +32,7 @@ final class Finding
             'status' => $this->status,
             'penalty' => -$this->deduction,
             'detail' => $this->detail,
+            'category' => $this->recommendation['category'] ?? $this->pillar,
         ];
     }
 }

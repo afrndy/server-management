@@ -13,13 +13,97 @@ final class ScanFacts
      * @param  array<string, mixed>  $nginx
      * @param  array<string, mixed>  $apache
      * @param  array<string, mixed>  $php
+     * @param  array<string, mixed>  $database
+     * @param  array<string, mixed>  $hardening
      */
     public function __construct(
         public readonly array $system,
         public readonly array $nginx,
         public readonly array $apache,
         public readonly array $php,
+        public readonly array $database = [],
+        public readonly array $hardening = [],
     ) {}
+
+    /**
+     * False for scans made before the OS hardening checks existed.
+     */
+    public function hasHardeningData(): bool
+    {
+        return $this->hardening !== [];
+    }
+
+    /**
+     * Command that installs a package with the package manager of this OS family.
+     */
+    public function installCommand(string $debianPackage, string $rhelPackage): string
+    {
+        return $this->isRhel() ? "dnf install -y {$rhelPackage}" : "apt-get install -y {$debianPackage}";
+    }
+
+    /**
+     * Reload command of the SSH daemon, whose service is called ssh or sshd depending on the distribution.
+     */
+    public function sshReloadCommand(): string
+    {
+        return $this->isRhel() ? 'sshd -t && systemctl reload sshd' : 'sshd -t && (systemctl reload ssh || systemctl reload sshd)';
+    }
+
+    /**
+     * Parsed data of one database engine; installed is false for scans made before database checks existed.
+     *
+     * @param  'mysql'|'postgresql'|'redis'  $engine
+     * @return array<string, mixed>
+     */
+    public function databaseEngine(string $engine): array
+    {
+        $data = $this->database[$engine] ?? [];
+
+        return is_array($data) && ! empty($data['installed']) ? $data : ['installed' => false];
+    }
+
+    /**
+     * @param  'mysql'|'postgresql'|'redis'  $engine
+     * @return 'public'|'local'|null
+     */
+    public function databaseExposure(string $engine): ?string
+    {
+        return $this->database['exposure'][$engine] ?? null;
+    }
+
+    /**
+     * Restart command of the database service, which differs by distribution and fork.
+     *
+     * @param  'mysql'|'postgresql'|'redis'  $engine
+     */
+    public function databaseRestartCommand(string $engine): string
+    {
+        return match ($engine) {
+            'mysql' => 'systemctl restart mariadb || systemctl restart mysql || systemctl restart mysqld',
+            'postgresql' => 'systemctl restart postgresql',
+            'redis' => 'systemctl restart redis-server || systemctl restart redis',
+        };
+    }
+
+    /**
+     * Shell commands that (re)write [mysqld] options in a dedicated drop-in loaded after the defaults, then restart.
+     *
+     * @param  array<string, string>  $options  option name => value
+     */
+    public function mysqlDropInCommand(array $options): string
+    {
+        $dir = $this->isRhel() ? '/etc/my.cnf.d' : '/etc/mysql/conf.d';
+        $file = "{$dir}/zz-server-hardening.cnf";
+        $commands = ["mkdir -p {$dir}", "touch {$file}", "(grep -q '^\\[mysqld\\]' {$file} || echo '[mysqld]' >> {$file})"];
+
+        foreach ($options as $name => $value) {
+            $commands[] = "sed -i '/^{$name}[[:space:]]*=/d' {$file}";
+            $commands[] = "echo '{$name} = {$value}' >> {$file}";
+        }
+        $commands[] = '('.$this->databaseRestartCommand('mysql').')';
+
+        return implode(' && ', $commands);
+    }
 
     /**
      * Scans made before OS detection existed were all treated as Debian/Ubuntu.

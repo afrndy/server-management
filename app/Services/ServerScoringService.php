@@ -20,6 +20,8 @@ class ServerScoringService
 
     public const MIN_SCORE = 15;
 
+    public const MAX_DEDUCTION_PER_CATEGORY = 30;
+
     public function __construct(protected ConfigAuditor $configAuditor = new ConfigAuditor) {}
 
     /**
@@ -46,6 +48,8 @@ class ServerScoringService
             $scan->php_config ?? [],
             $scan->ssh_config ?? [],
             $scan->security_config ?? [],
+            $scan->database_config ?? [],
+            $scan->hardening_config ?? [],
         );
     }
 
@@ -54,15 +58,15 @@ class ServerScoringService
      *
      * @return array{performance: array<int, array{name: string, status: string, penalty: int, detail: string}>, security: array<int, array{name: string, status: string, penalty: int, detail: string}>, total_deductions: int, performance_score: int, security_score: int}
      */
-    public function audit(array $sys, array $nginx, array $apache, array $php, array $ssh, array $sec): array
+    public function audit(array $sys, array $nginx, array $apache, array $php, array $ssh, array $sec, array $database = [], array $hardening = []): array
     {
-        $findings = $this->configAuditor->run(new ScanFacts($sys, $nginx, $apache, $php));
+        $findings = $this->configAuditor->run(new ScanFacts($sys, $nginx, $apache, $php, $database, $hardening));
         $toEntries = fn (string $pillar): array => array_map(
             fn (Finding $finding): array => $finding->toScoreEntry(),
             ConfigAuditor::forPillar($findings, $pillar)
         );
 
-        $performance = [...$this->performanceChecks($sys), ...$toEntries('performance')];
+        $performance = [...$this->tagCategory($this->performanceChecks($sys), 'system'), ...$toEntries('performance')];
         $security = [...$this->securityChecks($ssh, $sec), ...$toEntries('security')];
 
         $performanceDeductions = $this->sumDeductions($performance);
@@ -158,7 +162,19 @@ class ServerScoringService
             $checks[] = $this->check('OS Security Patches', 'passed', 0, 'Operating system has no significant security backlog.');
         }
 
-        return $checks;
+        return array_map(
+            fn (array $check): array => $check + ['category' => str_starts_with($check['name'], 'SSH') ? 'ssh' : 'host'],
+            $checks
+        );
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $checks
+     * @return array<int, array<string, mixed>>
+     */
+    protected function tagCategory(array $checks, string $category): array
+    {
+        return array_map(fn (array $check): array => $check + ['category' => $category], $checks);
     }
 
     /**
@@ -187,11 +203,23 @@ class ServerScoringService
     }
 
     /**
-     * @param  array<int, array{penalty: int}>  $checks
+     * Points lost are capped per category, so one area with many findings
+     * cannot push the score to the floor on its own.
+     *
+     * @param  array<int, array{penalty: int, category?: string}>  $checks
      */
     protected function sumDeductions(array $checks): int
     {
-        return (int) array_sum(array_map(fn (array $check): int => abs($check['penalty']), $checks));
+        $perCategory = [];
+        foreach ($checks as $check) {
+            $category = $check['category'] ?? 'general';
+            $perCategory[$category] = ($perCategory[$category] ?? 0) + abs($check['penalty']);
+        }
+
+        return (int) array_sum(array_map(
+            fn (int $points): int => min($points, self::MAX_DEDUCTION_PER_CATEGORY),
+            $perCategory
+        ));
     }
 
     protected function clampScore(int $score): int

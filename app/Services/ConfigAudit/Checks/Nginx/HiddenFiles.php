@@ -32,7 +32,10 @@ class HiddenFiles extends WebServerCheck
             return null;
         }
 
-        $sites = $this->contentVhosts($facts);
+        $sites = array_values(array_filter(
+            $this->contentVhosts($facts),
+            fn (array $vhost): bool => empty($vhost['proxy_only'])
+        ));
         if ($sites === []) {
             return null;
         }

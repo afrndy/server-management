@@ -66,7 +66,7 @@ class RecommendationEngineService
         }
 
         // 2. Web server & PHP configuration rules (one class per rule, see ConfigAuditor)
-        $facts = new ScanFacts($sys, $nginx, $apache, $php);
+        $facts = new ScanFacts($sys, $nginx, $apache, $php, $scan->database_config ?? [], $scan->hardening_config ?? []);
         foreach ($this->configAuditor->run($facts) as $finding) {
             if ($finding->recommendation !== null) {
                 $recommendations[] = $finding->recommendation;
