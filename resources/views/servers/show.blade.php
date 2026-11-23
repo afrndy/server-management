@@ -88,6 +88,18 @@
                 </div>
             @endif
 
+            @if($server->scan_state === 'queued')
+                <div class="alert alert-warning mt-3 mb-0 py-2 fs-12 {{ $server->isWaitingForQueueWorker() ? '' : 'd-none' }}" id="queueWorkerWarning">
+                    <i class="ri-time-line me-1"></i>
+                    <strong>The scan is still waiting in the queue</strong>
+                    (requested {{ $server->scan_state_changed_at?->diffForHumans() }}).
+                    Scans run in the background queue worker, which does not seem to be running.
+                    Start the application with <code>start-app.bat</code>, or run
+                    <code>php artisan queue:work --timeout=660 --tries=1</code> in a separate terminal and keep it open.
+                    The queued scan starts as soon as the worker is up.
+                </div>
+            @endif
+
             @php
                 $lastScan = $server->latestScan;
                 $incompleteChecks = $lastScan?->incomplete_checks ?? [];
@@ -1183,7 +1195,10 @@
         setTimeout(() => {
             fetch('{{ route('servers.scan-status', $server) }}', {headers: {'Accept': 'application/json'}})
                 .then(response => response.json())
-                .then(data => data.in_progress ? pollScanStatus() : window.location.reload())
+                .then(data => {
+                    document.getElementById('queueWorkerWarning')?.classList.toggle('d-none', !data.waiting_for_worker);
+                    data.in_progress ? pollScanStatus() : window.location.reload();
+                })
                 .catch(() => pollScanStatus());
         }, 4000);
     })();

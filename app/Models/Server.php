@@ -11,6 +11,11 @@ class Server extends Model
 {
     use HasFactory;
 
+    /**
+     * How long a queued scan may wait before the UI warns that no queue worker is running.
+     */
+    public const QUEUE_WORKER_GRACE_SECONDS = 60;
+
     protected $fillable = [
         'name',
         'ip_address',
@@ -106,6 +111,16 @@ class Server extends Model
         return in_array($this->scan_state, ['queued', 'running'], true)
             && $this->scan_state_changed_at
             && $this->scan_state_changed_at->gt(now()->subMinutes(30));
+    }
+
+    /**
+     * A queued scan normally starts within seconds; waiting longer means no queue worker is running.
+     */
+    public function isWaitingForQueueWorker(): bool
+    {
+        return $this->scan_state === 'queued'
+            && $this->scan_state_changed_at
+            && $this->scan_state_changed_at->lt(now()->subSeconds(self::QUEUE_WORKER_GRACE_SECONDS));
     }
 
     public function markScanState(?string $state): void

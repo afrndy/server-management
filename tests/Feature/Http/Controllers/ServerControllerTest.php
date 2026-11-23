@@ -178,6 +178,38 @@ class ServerControllerTest extends TestCase
             ->assertJson(['in_progress' => true, 'scan_state' => 'running']);
     }
 
+    public function test_scan_queued_for_over_a_minute_warns_that_no_queue_worker_is_running(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        $server = Server::factory()->create(['scan_state' => 'queued', 'scan_state_changed_at' => now()->subMinutes(2)]);
+
+        $this->actingAs($viewer)->getJson(route('servers.scan-status', $server))
+            ->assertOk()
+            ->assertJson(['in_progress' => true, 'waiting_for_worker' => true]);
+        $this->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('php artisan queue:work')
+            ->assertDontSee('alert-warning mt-3 mb-0 py-2 fs-12 d-none', false);
+    }
+
+    public function test_freshly_queued_scan_does_not_warn_yet(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        $server = Server::factory()->create(['scan_state' => 'queued', 'scan_state_changed_at' => now()->subSeconds(10)]);
+
+        $this->actingAs($viewer)->getJson(route('servers.scan-status', $server))
+            ->assertJson(['in_progress' => true, 'waiting_for_worker' => false]);
+        $this->get(route('servers.show', $server))
+            ->assertSee('alert-warning mt-3 mb-0 py-2 fs-12 d-none', false);
+    }
+
+    public function test_running_scan_is_not_waiting_for_the_worker(): void
+    {
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()->subMinutes(5)]);
+
+        $this->assertFalse($server->isWaitingForQueueWorker());
+    }
+
     public function test_terminal_command_is_audited_before_it_runs(): void
     {
         $operator = User::factory()->role('operator')->create();

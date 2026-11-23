@@ -405,6 +405,7 @@ class ServerController extends Controller
     {
         return response()->json([
             'in_progress' => $server->isScanInProgress(),
+            'waiting_for_worker' => $server->isWaitingForQueueWorker(),
             'scan_state' => $server->scan_state,
             'status' => $server->status,
             'last_scanned_at' => $server->last_scanned_at?->toIso8601String(),
