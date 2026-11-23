@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Services;
 
+use App\Exceptions\ScanCancelledException;
 use App\Models\Server;
 use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
+use App\Models\ServerScan;
 use App\Services\ServerScannerService;
 use App\Services\SshService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -28,7 +30,7 @@ class ServerScannerServiceTest extends TestCase
         $unprivileged = function (string $command) use ($extraOutputs): string {
             foreach ($extraOutputs as $needle => $output) {
                 if (str_contains($command, $needle)) {
-                    return $output;
+                    return $output instanceof \Closure ? $output($command) : $output;
                 }
             }
 
@@ -175,6 +177,31 @@ class ServerScannerServiceTest extends TestCase
         $this->assertContains('Enable HTTPS for Sites Served Over Plain HTTP (Nginx)', $titles);
         $this->assertContains('Hide the Nginx Version (server_tokens off)', $titles);
         $this->assertContains('Hide the PHP Version (expose_php = Off)', $titles);
+    }
+
+    public function test_cancel_request_stops_the_scan_at_the_next_stage_without_saving_anything(): void
+    {
+        $server = Server::factory()->create(['status' => 'online']);
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            // A user presses "Cancel" (from another request) while the services stage runs.
+            'nginx -v' => function () use ($server): string {
+                Server::query()->whereKey($server->id)->update(['scan_cancel_requested_at' => now()]);
+
+                return '';
+            },
+        ]);
+
+        try {
+            app(ServerScannerService::class)->scan($server);
+            $this->fail('The scan should have been cancelled.');
+        } catch (ScanCancelledException $e) {
+            $this->assertSame('security', $e->stage, 'The scan stops at the next stage boundary.');
+        }
+
+        $this->assertSame(0, ServerScan::where('server_id', $server->id)->count());
+        $this->assertSame(0, ServerLog::where('server_id', $server->id)->count());
+        $this->assertSame('online', $server->fresh()->status, 'A cancel is not a server error.');
+        $this->assertSame('services', $server->fresh()->scan_step);
     }
 
     public function test_scan_without_root_marks_full_nginx_configuration_unverified(): void

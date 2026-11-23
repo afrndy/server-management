@@ -604,9 +604,14 @@
 
                     <div class="d-flex justify-content-between align-items-center mt-3">
                         <small class="text-muted fs-11 text-start" id="globalScanFooter">This dialog follows the scan and closes when it finishes.</small>
-                        <button type="button" class="btn btn-sm btn-light border ms-2 text-nowrap" data-bs-dismiss="modal">
-                            <i class="ri-eye-off-line me-1"></i> Run in background
-                        </button>
+                        <div class="d-flex gap-2 ms-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger text-nowrap d-none" id="globalScanCancelBtn">
+                                <i class="ri-stop-circle-line me-1"></i> Cancel scan
+                            </button>
+                            <button type="button" class="btn btn-sm btn-light border text-nowrap" data-bs-dismiss="modal">
+                                <i class="ri-eye-off-line me-1"></i> Run in background
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -683,7 +688,11 @@
             bootstrap.Modal.getOrCreateInstance(modalEl).show();
         }
 
-        function finishScanModal(succeeded, message) {
+        /**
+         * @param {'completed'|'failed'|'cancelled'} outcome
+         */
+        function finishScanModal(outcome, message) {
+            const succeeded = outcome === 'completed';
             document.querySelectorAll('#globalScanSteps [data-scan-step]').forEach(function(row) {
                 const icon = row.querySelector('.scan-step-icon');
                 if (succeeded) {
@@ -693,26 +702,49 @@
                 } else if (icon.querySelector('.spinner-border')) {
                     // The stage that was running when the scan stopped.
                     row.classList.remove('text-dark');
-                    row.classList.add('text-danger');
-                    icon.innerHTML = '<i class="ri-close-circle-fill fs-15"></i>';
+                    row.classList.add(outcome === 'cancelled' ? 'text-secondary' : 'text-danger');
+                    icon.innerHTML = outcome === 'cancelled' ? '<i class="ri-stop-circle-fill fs-15"></i>' : '<i class="ri-close-circle-fill fs-15"></i>';
                 }
             });
             const bar = document.getElementById('globalScanProgressBar');
             bar.style.width = '100%';
             bar.classList.remove('progress-bar-animated', 'bg-primary');
-            bar.classList.add(succeeded ? 'bg-success' : 'bg-danger');
+            bar.classList.add({completed: 'bg-success', cancelled: 'bg-secondary', failed: 'bg-danger'}[outcome]);
             document.getElementById('globalScanIcon').style.animation = 'none';
-            document.getElementById('globalScanSubtitle').innerText = succeeded ? 'Scan completed. Loading the results...' : 'Scan failed: ' + (message || 'unknown error');
-            setTimeout(function() { window.location.reload(); }, succeeded ? 1200 : 4000);
+            document.getElementById('globalScanCancelBtn').classList.add('d-none');
+            document.getElementById('globalScanSubtitle').innerText = {
+                completed: 'Scan completed. Loading the results...',
+                cancelled: 'Scan cancelled. The previous results are kept.',
+                failed: 'Scan failed: ' + (message || 'unknown error'),
+            }[outcome];
+            setTimeout(function() { window.location.reload(); }, outcome === 'failed' ? 4000 : 1500);
         }
 
         /**
          * Show the progress dialog for a queued/running scan and follow it until it ends.
+         * cancelUrl is null for users who may not cancel scans.
          */
-        window.watchScan = function(statusUrl, serverName) {
+        window.watchScan = function(statusUrl, serverName, cancelUrl) {
             openScanModal(serverName, 'Waiting for the scan to start...');
             const subtitle = document.getElementById('globalScanSubtitle');
             const workerWarning = document.getElementById('globalScanWorkerWarning');
+            const cancelBtn = document.getElementById('globalScanCancelBtn');
+
+            cancelBtn.classList.toggle('d-none', !cancelUrl);
+            cancelBtn.disabled = false;
+            cancelBtn.onclick = function() {
+                if (!confirm('Cancel the scan of ' + serverName + '? Nothing from this scan will be saved.')) {
+                    return;
+                }
+                cancelBtn.disabled = true;
+                cancelBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Cancelling...';
+                fetch(cancelUrl, {
+                    method: 'POST',
+                    headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content},
+                }).then(function(response) { return response.json(); })
+                    .then(function(data) { subtitle.innerText = data.message; })
+                    .catch(function() { cancelBtn.disabled = false; });
+            };
 
             (function poll() {
                 fetch(statusUrl, {headers: {'Accept': 'application/json'}})
@@ -724,13 +756,18 @@
                         if (data.in_progress) {
                             const running = data.scan_state === 'running';
                             renderScanStep(running ? (data.scan_step || 'connecting') : 'queued');
-                            subtitle.innerText = running ? 'Auditing the server over SSH. This can take a few minutes.' : 'Waiting for the queue worker to pick up the scan...';
+                            if (data.cancel_requested) {
+                                subtitle.innerText = 'Cancelling: the scan stops at the next stage...';
+                                cancelBtn.disabled = true;
+                            } else {
+                                subtitle.innerText = running ? 'Auditing the server over SSH. This can take a few minutes.' : 'Waiting for the queue worker to pick up the scan...';
+                            }
                             setTimeout(poll, 2000);
 
                             return;
                         }
 
-                        finishScanModal(data.status !== 'error', data.last_error);
+                        finishScanModal(data.last_outcome || (data.status === 'error' ? 'failed' : 'completed'), data.last_error);
                     })
                     .catch(function() { setTimeout(poll, 4000); });
             })();
@@ -738,7 +775,7 @@
 
         document.addEventListener('DOMContentLoaded', function() {
             // Scan buttons: show the dialog straight away; after the redirect it re-opens and follows the scan.
-            document.querySelectorAll('form[action*="/scan"]').forEach(function(form) {
+            document.querySelectorAll('form[action$="/scan"]').forEach(function(form) {
                 form.addEventListener('submit', function() {
                     const btn = form.querySelector('button[type="submit"]') || form.querySelector('button');
                     if (btn) {
@@ -751,7 +788,7 @@
             });
 
             @if(session('scan_watch'))
-                watchScan(@json(session('scan_watch')['url']), @json(session('scan_watch')['name']));
+                watchScan(@json(session('scan_watch')['url']), @json(session('scan_watch')['name']), @json(session('scan_watch')['cancel_url'] ?? null));
             @endif
 
             // Global Progress Indicator for Test SSH forms

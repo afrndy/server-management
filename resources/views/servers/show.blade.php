@@ -25,8 +25,16 @@
                             @if($server->isScanInProgress())
                                 <span class="badge badge-soft-info fs-12 px-2 py-1" id="scanInProgressBadge">
                                     <span class="spinner-border spinner-border-sm me-1" style="width: .7rem; height: .7rem;"></span>
-                                    {{ $server->scan_state === 'queued' ? 'Scan queued…' : 'Scanning…' }}
+                                    {{ $server->scan_cancel_requested_at ? 'Cancelling…' : ($server->scan_state === 'queued' ? 'Scan queued…' : 'Scanning…') }}
                                 </span>
+                                @can('manage-servers')
+                                    @unless($server->scan_cancel_requested_at)
+                                        <form action="{{ route('servers.scan.cancel', $server) }}" method="POST" class="d-inline" onsubmit="return confirm('Cancel the scan of this server? Nothing from this scan will be saved.');">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2 fs-12"><i class="ri-stop-circle-line"></i> Cancel scan</button>
+                                        </form>
+                                    @endunless
+                                @endcan
                             @endif
                         </div>
                         <div class="text-muted fs-12 mt-1">
@@ -1191,7 +1199,11 @@
 @if($server->isScanInProgress() && ! session('scan_watch'))
 <script>
     // Background scan running: keep the progress dialog open (also after a refresh) until it finishes.
-    document.addEventListener('DOMContentLoaded', () => watchScan(@json(route('servers.scan-status', $server)), @json($server->name)));
+    document.addEventListener('DOMContentLoaded', () => watchScan(
+        @json(route('servers.scan-status', $server)),
+        @json($server->name),
+        @json(auth()->user()->can('manage-servers') ? route('servers.scan.cancel', $server) : null)
+    ));
 </script>
 @endif
 <script>

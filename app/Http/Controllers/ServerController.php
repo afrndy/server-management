@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\ScanServer;
+use App\Models\AuditLog;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\ScanCanceller;
 use App\Services\SshService;
 use Exception;
 use Illuminate\Http\Request;
@@ -390,7 +392,7 @@ class ServerController extends Controller
     public function scan(Server $server)
     {
         // The progress dialog re-opens after the redirect and follows the scan until it ends.
-        $watch = ['url' => route('servers.scan-status', $server), 'name' => $server->name];
+        $watch = ['url' => route('servers.scan-status', $server), 'name' => $server->name, 'cancel_url' => route('servers.scan.cancel', $server)];
 
         if ($server->isScanInProgress()) {
             return back()->with('warning', 'A scan for this server is already in progress.')->with('scan_watch', $watch);
@@ -402,11 +404,39 @@ class ServerController extends Controller
     }
 
     /**
+     * Cancel a queued or running scan (a running scan stops at its next stage).
+     */
+    public function cancelScan(Request $request, Server $server, ScanCanceller $canceller)
+    {
+        $result = $canceller->cancel($server);
+
+        $message = match ($result) {
+            'cancelled' => 'The scan was cancelled.',
+            'requested' => 'Cancelling the scan: it stops at the next stage, usually within seconds. Nothing from this scan is saved.',
+            'idle' => 'No scan is queued or running for this server.',
+        };
+
+        if ($request->expectsJson()) {
+            return response()->json(['result' => $result, 'message' => $message]);
+        }
+
+        return back()->with($result === 'idle' ? 'warning' : 'success', $message);
+    }
+
+    /**
      * Polled by the server page while a scan runs.
      */
     public function scanStatus(Server $server)
     {
+        $lastOutcomeAction = AuditLog::query()
+            ->where('server_id', $server->id)
+            ->whereIn('action', array_keys(AuditLog::SCAN_OUTCOMES))
+            ->latest('id')
+            ->value('action');
+
         return response()->json([
+            'cancel_requested' => $server->scan_cancel_requested_at !== null,
+            'last_outcome' => AuditLog::SCAN_OUTCOMES[$lastOutcomeAction] ?? null,
             'in_progress' => $server->isScanInProgress(),
             'waiting_for_worker' => $server->isWaitingForQueueWorker(),
             'scan_state' => $server->scan_state,

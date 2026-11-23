@@ -56,6 +56,7 @@ class Server extends Model
         'scan_step',
         'scan_trigger',
         'scan_requested_by',
+        'scan_cancel_requested_at',
         'last_scanned_at',
         'last_error',
         'os_info',
@@ -79,6 +80,7 @@ class Server extends Model
         'sudo_use_ssh_password' => 'boolean',
         'ssh_host_key_trusted_at' => 'datetime',
         'scan_state_changed_at' => 'datetime',
+        'scan_cancel_requested_at' => 'datetime',
         'last_scanned_at' => 'datetime',
         'performance_score' => 'integer',
         'security_score' => 'integer',
@@ -163,9 +165,9 @@ class Server extends Model
     {
         $attributes = ['scan_state' => $state, 'scan_state_changed_at' => $state ? now() : null, 'scan_step' => null];
 
-        // Finished: forget who started it. Queued/running: keep it unless a new value is given.
+        // Finished: forget who started it and any pending cancel. Queued/running: keep them.
         if ($state === null) {
-            $attributes += ['scan_trigger' => null, 'scan_requested_by' => null];
+            $attributes += ['scan_trigger' => null, 'scan_requested_by' => null, 'scan_cancel_requested_at' => null];
         }
 
         $this->forceFill(array_merge($attributes, array_filter($context, fn ($value): bool => $value !== null)))->saveQuietly();
@@ -177,6 +179,14 @@ class Server extends Model
     public function markScanStep(string $step): void
     {
         $this->forceFill(['scan_step' => $step])->saveQuietly();
+    }
+
+    /**
+     * Read from the database: the cancel request is made by another process (the web request).
+     */
+    public function isScanCancelRequested(): bool
+    {
+        return static::query()->whereKey($this->getKey())->whereNotNull('scan_cancel_requested_at')->exists();
     }
 
     public function getRamUsagePercentageAttribute(): int

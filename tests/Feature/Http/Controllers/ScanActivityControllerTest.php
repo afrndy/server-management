@@ -77,6 +77,23 @@ class ScanActivityControllerTest extends TestCase
             ->assertDontSee('unrelated-login-entry');
     }
 
+    public function test_operator_gets_cancel_and_clear_buttons_viewer_does_not(): void
+    {
+        $running = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()]);
+        $stalled = Server::factory()->create(['scan_state' => 'queued', 'scan_state_changed_at' => now()->subHours(2)]);
+        Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now(), 'scan_cancel_requested_at' => now()]);
+
+        $this->actingAs(User::factory()->role('operator')->create())->get(route('scan-activity.index'))
+            ->assertSee(route('servers.scan.cancel', $running))
+            ->assertSee(route('servers.scan.cancel', $stalled))
+            ->assertSee('Clear')
+            ->assertSee('Cancelling…')
+            ->assertSee('no queue worker picked it up');
+
+        $this->actingAs($this->viewer())->get(route('scan-activity.index'))
+            ->assertDontSee(route('servers.scan.cancel', $running));
+    }
+
     public function test_feed_returns_only_the_activity_fragment(): void
     {
         Server::factory()->create(['name' => 'web-running', 'scan_state' => 'running', 'scan_state_changed_at' => now()]);

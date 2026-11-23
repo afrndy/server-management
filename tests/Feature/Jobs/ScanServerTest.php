@@ -3,6 +3,7 @@
 namespace Tests\Feature\Jobs;
 
 use App\Exceptions\HostKeyMismatchException;
+use App\Exceptions\ScanCancelledException;
 use App\Jobs\ScanServer;
 use App\Mail\ServerAlertMail;
 use App\Models\AuditLog;
@@ -55,6 +56,26 @@ class ScanServerTest extends TestCase
         $this->assertStringContainsString('Connection timed out', $log->description);
         $this->assertNull($log->user_id);
         $this->assertFalse($server->fresh()->isScanInProgress());
+    }
+
+    public function test_cancelled_scan_is_audited_without_alerts_and_clears_scan_state(): void
+    {
+        Mail::fake();
+        config(['monitoring.alerts.mail_to' => ['ops@example.com']]);
+        $server = Server::factory()->create(['status' => 'online', 'scan_cancel_requested_at' => now()]);
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->andThrow(new ScanCancelledException('security')));
+
+        ScanServer::dispatchSync($server, null, 'manual');
+
+        $log = AuditLog::sole();
+        $this->assertSame('server.scan_cancelled', $log->action);
+        $this->assertSame('Scan cancelled (manual) before: Checking SSH, firewall & security updates', $log->description);
+        $this->assertSame('security', $log->metadata['stage']);
+        $server->refresh();
+        $this->assertNull($server->scan_state);
+        $this->assertNull($server->scan_cancel_requested_at);
+        $this->assertSame('online', $server->status);
+        Mail::assertNothingSent();
     }
 
     public function test_changed_host_key_is_recorded_as_security_event(): void

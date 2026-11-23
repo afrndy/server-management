@@ -14,11 +14,6 @@ use Illuminate\View\View;
  */
 class ScanActivityController extends Controller
 {
-    /**
-     * Audit actions written when a scan job ends.
-     */
-    protected const FINISHED_SCAN_ACTIONS = ['server.scan_completed', 'server.scan_failed', 'security.host_key_mismatch'];
-
     protected const HISTORY_LIMIT = 25;
 
     public function __construct(protected QueueMonitor $queueMonitor) {}
@@ -47,7 +42,7 @@ class ScanActivityController extends Controller
             'activeScans' => Server::query()->whereIn('scan_state', ['queued', 'running'])->orderBy('scan_state_changed_at')->get(),
             'recentScans' => AuditLog::query()
                 ->with('server')
-                ->whereIn('action', self::FINISHED_SCAN_ACTIONS)
+                ->whereIn('action', array_keys(AuditLog::SCAN_OUTCOMES))
                 ->latest('id')
                 ->limit(self::HISTORY_LIMIT)
                 ->get(),

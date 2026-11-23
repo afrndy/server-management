@@ -90,6 +90,9 @@
                         <th style="min-width: 260px;">Current Stage</th>
                         <th>Triggered By</th>
                         <th>Since</th>
+                        @can('manage-servers')
+                            <th class="text-end">Action</th>
+                        @endcan
                     </tr>
                 </thead>
                 <tbody>
@@ -143,10 +146,25 @@
                                 <div class="text-dark">{{ $activeServer->scan_state_changed_at?->format('H:i:s') }}</div>
                                 <small class="text-muted">{{ $activeServer->scan_state_changed_at?->diffForHumans(['parts' => 2]) }}</small>
                             </td>
+                            @can('manage-servers')
+                                <td class="text-end">
+                                    @if($activeServer->scan_cancel_requested_at && ! $isStale)
+                                        <span class="badge bg-light text-secondary border"><span class="spinner-border spinner-border-sm me-1" style="width: .6rem; height: .6rem;"></span> Cancelling…</span>
+                                    @else
+                                        <form action="{{ route('servers.scan.cancel', $activeServer) }}" method="POST" class="d-inline"
+                                              onsubmit="return confirm(@js(($isStale ? 'Clear the stalled scan of ' : 'Cancel the scan of ').$activeServer->name.'?'));">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                <i class="ri-stop-circle-line"></i> {{ $isStale ? 'Clear' : 'Cancel' }}
+                                            </button>
+                                        </form>
+                                    @endif
+                                </td>
+                            @endcan
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="text-center py-4 text-muted">
+                            <td colspan="6" class="text-center py-4 text-muted">
                                 <i class="ri-checkbox-circle-line fs-24 d-block mb-1"></i>
                                 No scans are queued or running.
                             </td>
@@ -202,6 +220,9 @@
                                     @if(($metadata['root_access'] ?? null) === 'none')
                                         <span class="badge bg-light text-muted border">no root</span>
                                     @endif
+                                @elseif($log->action === 'server.scan_cancelled')
+                                    <span class="badge bg-light text-secondary border"><i class="ri-stop-circle-line"></i> Cancelled</span>
+                                    <div class="text-muted text-break mt-1">{{ $log->description }}</div>
                                 @else
                                     <span class="badge badge-soft-danger"><i class="ri-close-circle-line"></i> {{ $log->action === 'security.host_key_mismatch' ? 'Host key changed' : 'Failed' }}</span>
                                     <div class="text-danger text-break mt-1">{{ \Illuminate\Support\Str::after($log->description, ': ') }}</div>

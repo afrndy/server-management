@@ -29,6 +29,7 @@ Route::middleware('auth')->group(function () {
         Route::resource('servers', ServerController::class)->except(['index', 'show']);
         Route::post('servers/{server}/test-connection', [ServerController::class, 'testConnection'])->name('servers.test-connection');
         Route::post('servers/{server}/scan', [ServerController::class, 'scan'])->name('servers.scan');
+        Route::post('servers/{server}/scan/cancel', [ServerController::class, 'cancelScan'])->name('servers.scan.cancel');
         Route::post('servers/{server}/terminal', [ServerController::class, 'executeCommand'])->name('servers.terminal');
         Route::get('servers/{server}/generate-script', [RecommendationController::class, 'generateScript'])->name('servers.generate-script');
         Route::post('recommendations/{recommendation}/toggle', [RecommendationController::class, 'toggleResolve'])->name('recommendations.toggle');

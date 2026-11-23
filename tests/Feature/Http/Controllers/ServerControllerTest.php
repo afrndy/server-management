@@ -164,11 +164,61 @@ class ServerControllerTest extends TestCase
 
         $this->actingAs($operator)->from(route('servers.index'))->post(route('servers.scan', $server))
             ->assertRedirect(route('servers.index'))
-            ->assertSessionHas('scan_watch', ['url' => route('servers.scan-status', $server), 'name' => 'web-01']);
+            ->assertSessionHas('scan_watch', ['url' => route('servers.scan-status', $server), 'name' => 'web-01', 'cancel_url' => route('servers.scan.cancel', $server)]);
 
         $this->get(route('servers.index'))
             ->assertOk()
-            ->assertSee('watchScan('.json_encode(route('servers.scan-status', $server)).', "web-01")', false);
+            ->assertSee('watchScan('.json_encode(route('servers.scan-status', $server)).', "web-01", '.json_encode(route('servers.scan.cancel', $server)).')', false);
+    }
+
+    public function test_operator_can_cancel_a_running_scan(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now(), 'scan_step' => 'logs']);
+
+        $this->actingAs($operator)->from(route('servers.show', $server))->post(route('servers.scan.cancel', $server))
+            ->assertRedirect(route('servers.show', $server))
+            ->assertSessionHas('success', 'Cancelling the scan: it stops at the next stage, usually within seconds. Nothing from this scan is saved.');
+
+        $this->assertNotNull($server->fresh()->scan_cancel_requested_at);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'server.scan_cancel_requested', 'user_id' => $operator->id]);
+        $this->getJson(route('servers.scan-status', $server))->assertJson(['in_progress' => true, 'cancel_requested' => true]);
+    }
+
+    public function test_cancel_from_the_progress_dialog_answers_with_json(): void
+    {
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()]);
+
+        $this->actingAs(User::factory()->role('operator')->create())
+            ->postJson(route('servers.scan.cancel', $server))
+            ->assertOk()
+            ->assertJson(['result' => 'requested']);
+    }
+
+    public function test_cancel_without_a_scan_warns(): void
+    {
+        $server = Server::factory()->create();
+
+        $this->actingAs(User::factory()->role('operator')->create())->post(route('servers.scan.cancel', $server))
+            ->assertSessionHas('warning', 'No scan is queued or running for this server.');
+    }
+
+    public function test_viewer_cannot_cancel_a_scan(): void
+    {
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()]);
+
+        $this->actingAs(User::factory()->role('viewer')->create())->post(route('servers.scan.cancel', $server))->assertForbidden();
+        $this->assertNull($server->fresh()->scan_cancel_requested_at);
+    }
+
+    public function test_scan_status_reports_how_the_last_scan_ended(): void
+    {
+        $server = Server::factory()->create();
+        AuditLog::factory()->create(['action' => 'server.scan_completed', 'server_id' => $server->id]);
+        AuditLog::factory()->create(['action' => 'server.scan_cancelled', 'server_id' => $server->id]);
+
+        $this->actingAs(User::factory()->role('viewer')->create())->getJson(route('servers.scan-status', $server))
+            ->assertJson(['in_progress' => false, 'last_outcome' => 'cancelled']);
     }
 
     public function test_server_page_keeps_following_a_running_scan_after_refresh(): void
@@ -177,8 +227,9 @@ class ServerControllerTest extends TestCase
 
         $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
             ->assertOk()
-            ->assertSee('watchScan('.json_encode(route('servers.scan-status', $server)), false)
-            ->assertSee('Auditing full web server configuration &amp; TLS certificates', false);
+            ->assertSeeInOrder(['watchScan(', json_encode(route('servers.scan-status', $server)), 'null'], false)
+            ->assertSee('Auditing full web server configuration &amp; TLS certificates', false)
+            ->assertDontSee('Cancel scan</button>', false);
         $this->getJson(route('servers.scan-status', $server))
             ->assertJson(['in_progress' => true, 'scan_state' => 'running', 'scan_step' => 'config']);
     }

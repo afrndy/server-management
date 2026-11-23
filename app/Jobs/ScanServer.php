@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Exceptions\HostKeyMismatchException;
+use App\Exceptions\ScanCancelledException;
 use App\Models\Server;
 use App\Models\ServerRecommendation;
 use App\Models\User;
@@ -71,6 +72,12 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
             ], $actor);
 
             $this->alertNewCriticalIssues($alerts, $startedAt);
+        } catch (ScanCancelledException $e) {
+            $audit->log('server.scan_cancelled', "Scan cancelled ({$this->trigger}) before: ".(Server::SCAN_STEPS[$e->stage] ?? $e->stage), $this->server, [
+                'trigger' => $this->trigger,
+                'stage' => $e->stage,
+                'duration_seconds' => (int) round(microtime(true) - $timer),
+            ], $actor);
         } catch (HostKeyMismatchException $e) {
             $audit->log('security.host_key_mismatch', $e->getMessage(), $this->server, [
                 'expected' => $e->expectedFingerprint,
