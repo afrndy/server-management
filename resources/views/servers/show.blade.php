@@ -406,6 +406,20 @@
                 $nginx = $server->latestScan->nginx_config ?? [];
                 $apache = $server->latestScan->apache_config ?? [];
                 $php = $server->latestScan->php_config ?? [];
+                $fpmEstimate = \App\Services\ConfigAudit\Checks\Php\FpmPoolSizing::estimate(
+                    new \App\Services\ConfigAudit\ScanFacts($server->latestScan->system_config ?? [], $nginx, $apache, $php)
+                );
+                $certificateExpiry = [];
+                foreach ([...($nginx['certificates'] ?? []), ...($apache['certificates'] ?? [])] as $certificate) {
+                    $certificateExpiry[$certificate['path']] = $certificate['expires_at'] ?? null;
+                }
+                $siteRows = [];
+                foreach (['Nginx' => $nginx, 'Apache' => $apache] as $serverLabel => $webConfig) {
+                    foreach ($webConfig['vhosts'] ?? [] as $vhost) {
+                        $siteRows[] = ['server' => $serverLabel] + $vhost;
+                    }
+                }
+                $baselineHeaders = ['strict-transport-security' => 'HSTS', 'x-content-type-options' => 'nosniff', 'x-frame-options' => 'Frame'];
             @endphp
 
             <div class="row">
@@ -442,6 +456,8 @@
                                                 <td>
                                                     @if(!empty($nginx['config_test_ok']))
                                                         <span class="text-success"><i class="ri-check-line fw-bold"></i> Syntax OK</span>
+                                                    @elseif(array_key_exists('config_test_ok', $nginx) && $nginx['config_test_ok'] === null)
+                                                        <span class="text-muted"><i class="ri-question-line"></i> Not verified (needs root)</span>
                                                     @else
                                                         <span class="text-danger"><i class="ri-alert-line"></i> Syntax Error Detected</span>
                                                     @endif
@@ -493,6 +509,29 @@
                                                     @endif
                                                 </td>
                                             </tr>
+                                            @if(array_key_exists('full_config_read', $nginx))
+                                                <tr>
+                                                    <td class="text-muted fw-semibold">Full Configuration (nginx -T)</td>
+                                                    <td>
+                                                        @if($nginx['full_config_read'])
+                                                            <span class="text-success"><i class="ri-check-line fw-bold"></i> {{ $nginx['config_files'] ?? 0 }} file(s), {{ count($nginx['vhosts'] ?? []) }} server block(s)</span>
+                                                        @else
+                                                            <span class="text-muted"><i class="ri-question-line"></i> Not readable (needs root)</span>
+                                                        @endif
+                                                    </td>
+                                                </tr>
+                                            @endif
+                                            @if(!empty($nginx['full_config_read']))
+                                                <tr>
+                                                    <td class="text-muted fw-semibold">server_tokens</td>
+                                                    <td>
+                                                        <code>{{ $nginx['server_tokens'] ?? 'on' }}</code>
+                                                        @if(($nginx['server_tokens'] ?? 'on') !== 'off')
+                                                            <span class="text-warning fs-11 ms-1">(Version is disclosed)</span>
+                                                        @endif
+                                                    </td>
+                                                </tr>
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -570,6 +609,32 @@
                                                 <td class="text-muted fw-semibold">KeepAlive</td>
                                                 <td>{{ !empty($apache['keep_alive']) ? 'On' : 'Off' }}</td>
                                             </tr>
+                                            @if(array_key_exists('full_config_read', $apache))
+                                                <tr>
+                                                    <td class="text-muted fw-semibold">Full Configuration</td>
+                                                    <td>
+                                                        @if($apache['full_config_read'])
+                                                            <span class="text-success"><i class="ri-check-line fw-bold"></i> {{ $apache['config_files'] ?? 0 }} file(s), {{ count($apache['vhosts'] ?? []) }} virtual host(s)</span>
+                                                        @else
+                                                            <span class="text-muted"><i class="ri-question-line"></i> Not readable (needs root)</span>
+                                                        @endif
+                                                    </td>
+                                                </tr>
+                                            @endif
+                                            @if(!empty($apache['full_config_read']))
+                                                <tr>
+                                                    <td class="text-muted fw-semibold">ServerTokens / ServerSignature</td>
+                                                    <td><code>{{ ucfirst($apache['server_tokens'] ?? 'full') }}</code> / <code>{{ ucfirst($apache['server_signature'] ?? 'off') }}</code></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-semibold">TraceEnable</td>
+                                                    <td><code>{{ ucfirst($apache['trace_enable'] ?? 'on') }}</code></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-semibold">Timeout</td>
+                                                    <td><code>{{ $apache['timeout'] ?? 60 }}s</code></td>
+                                                </tr>
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -631,9 +696,158 @@
                                     </div>
                                 </div>
                             </div>
+
+                            @if(!empty($php['ini']))
+                                <div class="mt-3 fs-12 text-muted">
+                                    Settings read from
+                                    <strong>{{ ($php['ini_source'] ?? 'fpm') === 'cli' ? 'PHP CLI (no PHP-FPM found; the web SAPI may differ)' : 'PHP-FPM php.ini' }}</strong>:
+                                    @foreach(['expose_php', 'display_errors', 'allow_url_include', 'opcache.memory_consumption', 'opcache.max_accelerated_files', 'upload_max_filesize', 'post_max_size'] as $iniKey)
+                                        @if(array_key_exists($iniKey, $php['ini']))
+                                            <code class="ms-2">{{ $iniKey }}={{ $php['ini'][$iniKey] === '' ? 'Off' : $php['ini'][$iniKey] }}</code>
+                                        @endif
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            @if(is_array($php['fpm'] ?? null))
+                                <h6 class="fs-13 fw-semibold mt-4 mb-2">PHP-FPM Pools</h6>
+                                @if(is_array($php['fpm']['pools'] ?? null))
+                                    <div class="table-responsive">
+                                        <table class="table table-sm align-middle fs-13 mb-2">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Pool</th>
+                                                    <th>Process Manager</th>
+                                                    <th>pm.max_children</th>
+                                                    <th>pm.max_requests</th>
+                                                    <th>Listen</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach($php['fpm']['pools'] as $pool)
+                                                    <tr>
+                                                        <td class="fw-semibold">{{ $pool['name'] ?? '-' }}</td>
+                                                        <td><code>{{ $pool['pm'] ?? 'dynamic' }}</code></td>
+                                                        <td><code>{{ $pool['pm.max_children'] ?? '-' }}</code></td>
+                                                        <td>
+                                                            <code>{{ $pool['pm.max_requests'] ?? '0' }}</code>
+                                                            @if((int) ($pool['pm.max_requests'] ?? 0) === 0)
+                                                                <span class="text-warning fs-11 ms-1">(never recycled)</span>
+                                                            @endif
+                                                        </td>
+                                                        <td class="font-monospace fs-12 text-muted">{{ $pool['listen'] ?? '-' }}</td>
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    @if($fpmEstimate)
+                                        <div class="fs-12 text-muted">
+                                            <i class="ri-calculator-line"></i>
+                                            Worker memory: <strong>~{{ $fpmEstimate['worker_mb'] }} MB</strong>{{ $fpmEstimate['measured'] ? ' (measured)' : ' (assumed, no worker running)' }}
+                                            &middot; RAM available for PHP: <strong>~{{ $fpmEstimate['available_mb'] }} MB</strong>
+                                            &middot; Configured total: <strong>{{ $fpmEstimate['total_max_children'] }}</strong> workers (~{{ $fpmEstimate['peak_mb'] }} MB at full load)
+                                            &middot; Recommended total: <strong>{{ $fpmEstimate['recommended'] }}</strong> workers
+                                            @if($fpmEstimate['saturation_events'] > 0)
+                                                &middot; <span class="text-danger">pm.max_children reached {{ $fpmEstimate['saturation_events'] }}x in the log</span>
+                                            @endif
+                                        </div>
+                                    @endif
+                                @else
+                                    <div class="fs-12 text-muted"><i class="ri-question-line"></i> Pool configuration could not be read (php-fpm -tt needs root access).</div>
+                                @endif
+                            @endif
                         </div>
                     </div>
                 </div>
+
+                @if($siteRows !== [])
+                    <!-- Virtual Hosts & TLS Card -->
+                    <div class="col-12 mt-4">
+                        <div class="card shadow-sm border">
+                            <div class="card-header bg-white">
+                                <h5 class="card-title text-dark mb-0">
+                                    <i class="ri-lock-line text-warning"></i> Sites, HTTPS &amp; Security Headers
+                                </h5>
+                            </div>
+                            <div class="card-body p-0">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle fs-13 mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th class="ps-3">Site</th>
+                                                <th>Server</th>
+                                                <th>Ports</th>
+                                                <th>HTTPS</th>
+                                                <th>TLS Protocols</th>
+                                                <th>Headers</th>
+                                                <th>Certificate</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach($siteRows as $site)
+                                                @php
+                                                    $siteNames = array_values(array_filter($site['names'] ?? [], fn ($name) => $name !== '_' && $name !== ''));
+                                                    $siteCertificate = $site['certificates'][0] ?? null;
+                                                    $siteExpiry = $siteCertificate ? ($certificateExpiry[$siteCertificate] ?? null) : null;
+                                                    $siteDaysLeft = $siteExpiry ? (int) floor(now()->diffInDays(\Carbon\Carbon::parse($siteExpiry), false)) : null;
+                                                @endphp
+                                                <tr>
+                                                    <td class="ps-3">
+                                                        <div class="fw-semibold">{{ $siteNames[0] ?? 'default server' }}</div>
+                                                        @if(count($siteNames) > 1)
+                                                            <div class="text-muted fs-11">+ {{ implode(', ', array_slice($siteNames, 1, 3)) }}{{ count($siteNames) > 4 ? ' ...' : '' }}</div>
+                                                        @endif
+                                                        <div class="text-muted fs-11 font-monospace">{{ $site['file'] ?? '' }}</div>
+                                                    </td>
+                                                    <td>{{ $site['server'] }}</td>
+                                                    <td><code>{{ implode(', ', $site['ports'] ?? []) }}</code></td>
+                                                    <td>
+                                                        @if(!empty($site['ssl']))
+                                                            <span class="badge badge-soft-success"><i class="ri-lock-line"></i> TLS{{ !empty($site['http2']) ? ' + HTTP/2' : '' }}</span>
+                                                        @elseif(!empty($site['redirects_to_https']))
+                                                            <span class="badge badge-soft-info"><i class="ri-arrow-right-line"></i> Redirects to HTTPS</span>
+                                                        @else
+                                                            <span class="badge badge-soft-danger"><i class="ri-lock-unlock-line"></i> Plain HTTP</span>
+                                                        @endif
+                                                    </td>
+                                                    <td>
+                                                        @if(empty($site['ssl']))
+                                                            <span class="text-muted">-</span>
+                                                        @elseif(!empty($site['weak_tls_protocols']))
+                                                            <span class="text-danger">{{ implode(', ', $site['weak_tls_protocols']) }} allowed</span>
+                                                        @elseif(($site['tls_protocols'] ?? null) === null)
+                                                            <span class="text-muted">OS default</span>
+                                                        @else
+                                                            <span class="text-success">{{ implode(', ', $site['tls_protocols']) }}</span>
+                                                        @endif
+                                                    </td>
+                                                    <td>
+                                                        @foreach($baselineHeaders as $headerName => $headerLabel)
+                                                            @continue($headerName === 'strict-transport-security' && empty($site['ssl']))
+                                                            <span class="badge {{ in_array($headerName, $site['headers'] ?? [], true) ? 'badge-soft-success' : 'bg-light text-muted border' }}">{{ $headerLabel }}</span>
+                                                        @endforeach
+                                                    </td>
+                                                    <td>
+                                                        @if($siteDaysLeft === null)
+                                                            <span class="text-muted">{{ $siteCertificate ? 'Not readable' : '-' }}</span>
+                                                        @elseif($siteDaysLeft < 0)
+                                                            <span class="badge badge-soft-danger">Expired</span>
+                                                        @else
+                                                            <span class="{{ $siteDaysLeft < 14 ? 'text-danger' : ($siteDaysLeft < 30 ? 'text-warning' : 'text-success') }}">
+                                                                {{ $siteDaysLeft }} days left
+                                                            </span>
+                                                        @endif
+                                                    </td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                @endif
             </div>
         </div>
 

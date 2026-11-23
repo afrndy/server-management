@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Services\ConfigAudit\Checks\WebServer;
+
+use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\ScanFacts;
+
+class DirectoryListing extends WebServerCheck
+{
+    public function name(): string
+    {
+        return $this->label().' Directory Listing';
+    }
+
+    public function pillar(): string
+    {
+        return 'security';
+    }
+
+    public function evaluate(ScanFacts $facts): ?Finding
+    {
+        if (! $facts->hasFullConfig($this->server)) {
+            return null;
+        }
+
+        $places = (array) ($facts->webServer($this->server)['directory_listing'] ?? []);
+        if ($places === []) {
+            return $this->passed('Directory listing is disabled.');
+        }
+
+        $files = array_unique(array_map(fn (string $place): string => strtok($place, ' '), $places));
+
+        $fix = $this->server === 'nginx'
+            ? "sed -i -E 's/^([[:space:]]*)autoindex[[:space:]]+on;/\\1autoindex off;/' ".implode(' ', $files).' && '.$facts->reloadCommand('nginx')
+            : "# Remove \"Indexes\" from these Options lines (do not mix +/- and plain options):\ngrep -nE '^[[:space:]]*Options.*Indexes' ".implode(' ', $files)."\n"
+                ."sed -i -E '/^[[:space:]]*Options/ s/[[:space:]]+\\+?Indexes\\b//' ".implode(' ', $files)."\n"
+                ."sed -i -E 's/^([[:space:]]*)Options[[:space:]]*$/\\1Options None/' ".implode(' ', $files)."\n"
+                .$facts->reloadCommand('apache');
+
+        return $this->failed('warning', 10, 'Directory listing is enabled in: '.self::summarize($places, 3).'.', $this->recommendation(
+            $this->server,
+            'warning',
+            "Disable Directory Listing in {$this->label()}",
+            'Directories without an index file show their full file list, exposing backups, uploads and source files. Enabled in: '.self::summarize($places, 3).'.',
+            $this->server === 'nginx' ? 'autoindex on;' : 'Options Indexes',
+            $this->server === 'nginx' ? 'autoindex off;' : 'Options -Indexes (or Options None)',
+            'Stops attackers from browsing and downloading files that were never meant to be public.',
+            $fix,
+        ));
+    }
+}

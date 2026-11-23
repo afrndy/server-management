@@ -45,4 +45,21 @@ class ServerScoreControllerTest extends TestCase
             ->assertOk()
             ->assertDontSee('scoreTrendChart');
     }
+
+    public function test_advisory_findings_are_shown_without_a_penalty(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        $server = Server::factory()->create(['last_scanned_at' => now()]);
+        ServerScan::create([
+            'server_id' => $server->id,
+            'scanned_at' => now(),
+            'system_config' => ['ram_total_mb' => 8000, 'ram_used_mb' => 2000, 'swap_total_mb' => 2048, 'cpu_cores' => 1],
+            'nginx_config' => ['installed' => true, 'gzip_enabled' => true, 'worker_processes' => '4', 'worker_connections' => 2048],
+        ]);
+
+        $response = $this->actingAs($viewer)->get(route('scoring.show', $server));
+
+        $response->assertOk()->assertSeeInOrder(['Nginx Worker Processes', 'Advisory']);
+        $this->assertSame(100, $response->viewData('audit')['performance_score']);
+    }
 }

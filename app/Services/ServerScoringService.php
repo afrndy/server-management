@@ -3,17 +3,24 @@
 namespace App\Services;
 
 use App\Models\ServerScan;
+use App\Services\ConfigAudit\ConfigAuditor;
+use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\ScanFacts;
 
 /**
  * Single source of truth for the performance & security scoring rules.
  *
  * Used by the scanner to store scores and by the scoring pages to explain them.
+ * Web server and PHP rules live in ConfigAudit checks; system, SSH and host
+ * security rules are evaluated here.
  */
 class ServerScoringService
 {
     public const MAX_SCORE = 100;
 
     public const MIN_SCORE = 15;
+
+    public function __construct(protected ConfigAuditor $configAuditor = new ConfigAuditor) {}
 
     /**
      * Build the rule-by-rule audit breakdown for a stored scan.
@@ -49,8 +56,14 @@ class ServerScoringService
      */
     public function audit(array $sys, array $nginx, array $apache, array $php, array $ssh, array $sec): array
     {
-        $performance = $this->performanceChecks($sys, $nginx, $apache, $php);
-        $security = $this->securityChecks($ssh, $sec);
+        $findings = $this->configAuditor->run(new ScanFacts($sys, $nginx, $apache, $php));
+        $toEntries = fn (string $pillar): array => array_map(
+            fn (Finding $finding): array => $finding->toScoreEntry(),
+            ConfigAuditor::forPillar($findings, $pillar)
+        );
+
+        $performance = [...$this->performanceChecks($sys), ...$toEntries('performance')];
+        $security = [...$this->securityChecks($ssh, $sec), ...$toEntries('security')];
 
         $performanceDeductions = $this->sumDeductions($performance);
         $securityDeductions = $this->sumDeductions($security);
@@ -67,7 +80,7 @@ class ServerScoringService
     /**
      * @return array<int, array{name: string, status: string, penalty: int, detail: string}>
      */
-    protected function performanceChecks(array $sys, array $nginx, array $apache, array $php): array
+    protected function performanceChecks(array $sys): array
     {
         $checks = [];
         $ramTotal = (int) ($sys['ram_total_mb'] ?? 0);
@@ -89,47 +102,6 @@ class ServerScoringService
             $checks[] = $this->check('Swap Memory', 'warning', 10, 'No swap allocated on a system with < 4GB RAM.');
         } else {
             $checks[] = $this->check('Swap Memory Allocation', 'passed', 0, 'Adequate swap configured or sufficient RAM.');
-        }
-
-        if (! empty($nginx['installed'])) {
-            if (empty($nginx['gzip_enabled'])) {
-                $checks[] = $this->check('Nginx Gzip Compression', 'critical', 15, 'Gzip is disabled, slowing down payload transmission.');
-            } else {
-                $checks[] = $this->check('Nginx Gzip Compression', 'passed', 0, 'Active, compressing web content efficiently.');
-            }
-
-            if (($nginx['worker_processes'] ?? '') === '1' && ($sys['cpu_cores'] ?? 1) > 1) {
-                $checks[] = $this->check('Nginx Worker Processes', 'warning', 10, 'Running only 1 worker process on a multi-core CPU.');
-            }
-
-            if (($nginx['worker_connections'] ?? 1024) < 1024) {
-                $checks[] = $this->check('Nginx Worker Connections', 'warning', 10, 'Worker connections configured below 1024.');
-            }
-        }
-
-        if (! empty($apache['installed'])) {
-            if (($apache['mpm_mode'] ?? '') === 'prefork') {
-                $checks[] = $this->check('Apache MPM Mode', 'critical', 15, 'Using legacy prefork MPM instead of event/worker.');
-            }
-
-            if ($this->isUnverified($apache, 'mod_deflate')) {
-                $checks[] = $this->unverified('Apache Compression');
-            } elseif (empty($apache['mod_deflate'])) {
-                $checks[] = $this->check('Apache Compression', 'warning', 10, 'mod_deflate module not active.');
-            }
-        }
-
-        if (! empty($php['installed'])) {
-            if (empty($php['opcache_enabled'])) {
-                $checks[] = $this->check('PHP Zend OPcache', 'critical', 20, 'OPcache is disabled, resulting in high latency execution.');
-            } else {
-                $checks[] = $this->check('PHP Zend OPcache', 'passed', 0, 'Active and caching bytecode.');
-            }
-
-            $memoryLimit = strtoupper((string) ($php['memory_limit'] ?? ''));
-            if (in_array($memoryLimit, ['64M', '128M'], true)) {
-                $checks[] = $this->check('PHP Memory Limit', 'warning', 5, "Constrained memory limit ({$memoryLimit}).");
-            }
         }
 
         return $checks;

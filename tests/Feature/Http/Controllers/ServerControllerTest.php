@@ -5,6 +5,7 @@ namespace Tests\Feature\Http\Controllers;
 use App\Jobs\ScanServer;
 use App\Models\AuditLog;
 use App\Models\Server;
+use App\Models\ServerScan;
 use App\Models\User;
 use App\Services\SshService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -48,6 +49,42 @@ class ServerControllerTest extends TestCase
             'ssh_password' => 'login-pass',
             'privilege_mode' => 'auto',
         ], $overrides);
+    }
+
+    public function test_show_lists_audited_sites_and_php_fpm_pools(): void
+    {
+        $this->freezeSecond();
+        $server = Server::factory()->create();
+        ServerScan::create([
+            'server_id' => $server->id,
+            'scanned_at' => now(),
+            'system_config' => ['ram_total_mb' => 8000, 'ram_used_mb' => 2000],
+            'nginx_config' => [
+                'installed' => true, 'full_config_read' => true, 'config_files' => 3, 'server_tokens' => 'on',
+                'vhosts' => [[
+                    'names' => ['<b>shop.example.com</b>'], 'ports' => [443], 'ssl' => true, 'http2' => true,
+                    'tls_protocols' => ['TLSv1.2', 'TLSv1.3'], 'weak_tls_protocols' => [], 'headers' => ['strict-transport-security'],
+                    'redirects_to_https' => false, 'certificates' => ['/etc/letsencrypt/live/shop/fullchain.pem'], 'file' => '/etc/nginx/sites-enabled/shop',
+                ]],
+                'certificates' => [['path' => '/etc/letsencrypt/live/shop/fullchain.pem', 'expires_at' => now()->addDays(20)->toIso8601String(), 'sites' => []]],
+            ],
+            'apache_config' => ['installed' => false],
+            'php_config' => [
+                'installed' => true, 'version' => '8.3.6', 'ini_source' => 'fpm', 'ini' => ['expose_php' => 'Off'],
+                'fpm' => ['pools' => [['name' => 'www', 'pm' => 'dynamic', 'pm.max_children' => '5', 'pm.max_requests' => '0']], 'avg_process_mb' => 50.0, 'total_process_mb' => 250, 'max_children_reached' => 0],
+            ],
+            'ssh_config' => [],
+            'security_config' => [],
+        ]);
+
+        $this->actingAs(User::factory()->role('viewer')->create())
+            ->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('&lt;b&gt;shop.example.com&lt;/b&gt;', false)
+            ->assertSee('TLS + HTTP/2')
+            ->assertSee('20 days left')
+            ->assertSee('(never recycled)')
+            ->assertSee('Recommended total:');
     }
 
     public function test_store_requires_root_password_for_su_mode(): void

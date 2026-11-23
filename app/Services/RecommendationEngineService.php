@@ -6,11 +6,15 @@ use App\Models\Server;
 use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
+use App\Services\ConfigAudit\ConfigAuditor;
+use App\Services\ConfigAudit\ScanFacts;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class RecommendationEngineService
 {
+    public function __construct(protected ConfigAuditor $configAuditor) {}
+
     /**
      * Generate structured optimization recommendations.
      */
@@ -25,7 +29,6 @@ class RecommendationEngineService
         $sec = $scan->security_config ?? [];
         // Scans made before OS detection existed were all treated as Debian/Ubuntu.
         $isRhel = ($sys['os_family'] ?? 'debian') === 'rhel';
-        $phpIni = $isRhel ? '/etc/php.ini' : '/etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini';
         $phpFpmRestart = $isRhel ? 'systemctl restart php-fpm' : 'systemctl restart php*-fpm';
 
         // 1. RAM & Swap Recommendations
@@ -62,133 +65,15 @@ class RecommendationEngineService
             }
         }
 
-        // 2. Nginx Optimizations
-        if (! empty($nginx['installed'])) {
-            // Gzip compression
-            if (empty($nginx['gzip_enabled'])) {
-                $recommendations[] = [
-                    'category' => 'nginx',
-                    'severity' => 'critical',
-                    'title' => 'Enable Gzip Compression in Nginx',
-                    'description' => 'Gzip compression is currently disabled in Nginx HTTP configuration. CSS, JS, and HTML assets are being served uncompressed.',
-                    'current_value' => 'gzip off;',
-                    'recommended_value' => 'gzip on; gzip_comp_level 5; gzip_types text/plain text/css application/json application/javascript;',
-                    'impact' => 'Saves up to 70% bandwidth and accelerates page loading speeds 2-3x.',
-                    'fix_command' => "sed -i 's/# gzip on;/gzip on; gzip_disable \"msie6\"; gzip_vary on; gzip_proxied any; gzip_comp_level 6; gzip_buffers 16 8k; gzip_http_version 1.1; gzip_types text\/plain text\/css application\/json application\/javascript text\/xml application\/xml application\/xml+rss text\/javascript;/' /etc/nginx/nginx.conf && nginx -t && systemctl reload nginx",
-                ];
-            }
-
-            // Worker Connections
-            $workerConn = (int) ($nginx['worker_connections'] ?? 512);
-            if ($workerConn < 1024) {
-                $recommendations[] = [
-                    'category' => 'nginx',
-                    'severity' => 'warning',
-                    'title' => 'Increase Nginx worker_connections',
-                    'description' => "Current worker_connections is set to {$workerConn}. This restricts the number of simultaneous concurrent connections Nginx can handle.",
-                    'current_value' => "worker_connections {$workerConn};",
-                    'recommended_value' => 'worker_connections 2048;',
-                    'impact' => 'Prevents "worker_connections are not enough" errors and enables serving thousands of concurrent users.',
-                    'fix_command' => "sed -i 's/worker_connections [0-9]*/worker_connections 2048/' /etc/nginx/nginx.conf && nginx -t && systemctl reload nginx",
-                ];
-            }
-
-            // Worker processes auto
-            if (($nginx['worker_processes'] ?? '') !== 'auto') {
-                $recommendations[] = [
-                    'category' => 'nginx',
-                    'severity' => 'info',
-                    'title' => 'Set worker_processes to "auto"',
-                    'description' => 'A static worker_processes configuration does not utilize all available CPU cores.',
-                    'current_value' => "worker_processes {$nginx['worker_processes']};",
-                    'recommended_value' => 'worker_processes auto;',
-                    'impact' => 'Nginx automatically scales workers across all available CPU cores for maximum multi-core throughput.',
-                    'fix_command' => "sed -i 's/worker_processes [0-9]*/worker_processes auto/' /etc/nginx/nginx.conf && nginx -t && systemctl reload nginx",
-                ];
-            }
-
-            // FastCGI Buffering
-            if (empty($nginx['has_fastcgi_buffers'])) {
-                $recommendations[] = [
-                    'category' => 'nginx',
-                    'severity' => 'warning',
-                    'title' => 'Optimize FastCGI Buffers for PHP',
-                    'description' => 'Default FastCGI buffers are too small for modern dynamic PHP applications, forcing Nginx to write response buffers to slow disk I/O.',
-                    'current_value' => 'Default FastCGI buffers (4k/8k)',
-                    'recommended_value' => 'fastcgi_buffer_size 128k; fastcgi_buffers 4 256k; fastcgi_busy_buffers_size 256k;',
-                    'impact' => 'Eliminates disk I/O bottlenecks and accelerates PHP to Nginx throughput.',
-                    'fix_command' => "echo -e 'fastcgi_buffer_size 128k;\nfastcgi_buffers 4 256k;\nfastcgi_busy_buffers_size 256k;' > /etc/nginx/conf.d/fastcgi_buffers.conf && nginx -t && systemctl reload nginx",
-                ];
+        // 2. Web server & PHP configuration rules (one class per rule, see ConfigAuditor)
+        $facts = new ScanFacts($sys, $nginx, $apache, $php);
+        foreach ($this->configAuditor->run($facts) as $finding) {
+            if ($finding->recommendation !== null) {
+                $recommendations[] = $finding->recommendation;
             }
         }
 
-        // 3. Apache Optimizations
-        if (! empty($apache['installed'])) {
-            if (($apache['mpm_mode'] ?? '') === 'prefork') {
-                $recommendations[] = [
-                    'category' => 'apache',
-                    'severity' => 'critical',
-                    'title' => 'Migrate Apache MPM from Prefork to Event',
-                    'description' => 'Apache is operating with MPM Prefork. This mode allocates an entire dedicated process per connection, heavily consuming RAM.',
-                    'current_value' => 'mpm_prefork',
-                    'recommended_value' => 'mpm_event + PHP-FPM',
-                    'impact' => 'Reduces memory usage by up to 60% and handles 5x more concurrent requests.',
-                    'fix_command' => $isRhel
-                        ? "sed -i -e 's/^LoadModule mpm_prefork_module/#LoadModule mpm_prefork_module/' -e 's/^#\\s*LoadModule mpm_event_module/LoadModule mpm_event_module/' /etc/httpd/conf.modules.d/00-mpm.conf && httpd -t && systemctl restart httpd"
-                        : 'a2dismod mpm_prefork && a2enmod mpm_event proxy_fcgi setenvif && systemctl restart apache2',
-                ];
-            }
-
-            // null = module list unreadable without root; don't recommend on unknown data
-            if (! array_key_exists('mod_deflate', $apache) || $apache['mod_deflate'] === false) {
-                $recommendations[] = [
-                    'category' => 'apache',
-                    'severity' => 'critical',
-                    'title' => 'Enable Apache mod_deflate (Gzip Compression)',
-                    'description' => 'The mod_deflate compression module in Apache is disabled.',
-                    'current_value' => 'mod_deflate Disabled',
-                    'recommended_value' => 'mod_deflate Enabled',
-                    'impact' => 'Reduces HTML, CSS, and JS transfer sizes by up to 70%.',
-                    'fix_command' => $isRhel
-                        ? "sed -i 's/^#\\s*LoadModule deflate_module/LoadModule deflate_module/' /etc/httpd/conf.modules.d/00-base.conf && httpd -t && systemctl restart httpd"
-                        : 'a2enmod deflate && systemctl restart apache2',
-                ];
-            }
-        }
-
-        // 4. PHP Optimizations
-        if (! empty($php['installed'])) {
-            if (empty($php['opcache_enabled'])) {
-                $recommendations[] = [
-                    'category' => 'php',
-                    'severity' => 'critical',
-                    'title' => 'Enable PHP Zend OPcache',
-                    'description' => 'Zend OPcache is DISABLED! Every single HTTP request forces PHP to recompile scripts from disk, causing massive latency.',
-                    'current_value' => 'opcache.enable = 0 / Off',
-                    'recommended_value' => 'opcache.enable = 1, opcache.memory_consumption = 128',
-                    'impact' => 'Improves application response speed by up to 300% (3x faster) and drastically cuts CPU load.',
-                    'fix_command' => $isRhel
-                        ? "(rpm -q php-opcache >/dev/null 2>&1 || dnf install -y php-opcache) && sed -i 's/^;\\?opcache.enable=.*/opcache.enable=1/' /etc/php.d/10-opcache.ini && {$phpFpmRestart}"
-                        : "sed -i 's/;opcache.enable=1/opcache.enable=1/' {$phpIni} 2>/dev/null; sed -i 's/opcache.enable=0/opcache.enable=1/' {$phpIni} 2>/dev/null; {$phpFpmRestart} 2>/dev/null",
-                ];
-            }
-
-            $memLimit = strtoupper($php['memory_limit'] ?? '128M');
-            if ($memLimit === '128M' || $memLimit === '64M') {
-                $recommendations[] = [
-                    'category' => 'php',
-                    'severity' => 'warning',
-                    'title' => 'Increase PHP memory_limit to 256M or 512M',
-                    'description' => "Current PHP memory_limit is {$memLimit}. For modern frameworks like Laravel, this limit frequently causes 'Allowed memory size exhausted' errors.",
-                    'current_value' => "memory_limit = {$memLimit}",
-                    'recommended_value' => 'memory_limit = 256M',
-                    'impact' => 'Prevents crashes during batch processing, image uploads, and heavy queries.',
-                    'fix_command' => "sed -i 's/^memory_limit = .*/memory_limit = 256M/' {$phpIni} 2>/dev/null && {$phpFpmRestart} 2>/dev/null",
-                ];
-            }
-        }
-
-        // 5. Security & Hardening Recommendations
+        // 3. Security & Hardening Recommendations
         if (! empty($ssh['permit_root_login']) && $ssh['permit_root_login'] === 'yes') {
             $recommendations[] = [
                 'category' => 'security',
@@ -249,7 +134,7 @@ class RecommendationEngineService
             ];
         }
 
-        // 6. Log-driven Recommendations
+        // 4. Log-driven Recommendations
         $logs = ServerLog::where('server_id', $server->id)->get();
         foreach ($logs as $log) {
             if ($log->log_type === 'nginx_error' || $log->log_type === 'nginx_access') {
@@ -335,6 +220,13 @@ class RecommendationEngineService
                     continue;
                 }
                 $seen[$key] = true;
+
+                // These columns are VARCHAR(255); vhost lists can make them longer.
+                foreach (['title', 'current_value', 'recommended_value'] as $column) {
+                    if (isset($rec[$column])) {
+                        $rec[$column] = Str::limit($rec[$column], 250);
+                    }
+                }
 
                 $attributes = $rec + ['server_id' => $server->id, 'rule_key' => $key];
 

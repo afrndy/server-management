@@ -150,6 +150,8 @@
                                             <i class="ri-close-circle-fill text-danger fs-18"></i>
                                         @elseif(($check['status'] ?? null) === 'unknown')
                                             <i class="ri-question-fill text-secondary fs-18"></i>
+                                        @elseif(($check['status'] ?? null) === 'info')
+                                            <i class="ri-information-fill text-info fs-18"></i>
                                         @else
                                             <i class="ri-checkbox-circle-fill text-success fs-18"></i>
                                         @endif
@@ -167,6 +169,10 @@
                                     @elseif(($check['status'] ?? null) === 'unknown')
                                         <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle fs-11">
                                             Not verified
+                                        </span>
+                                    @elseif(($check['status'] ?? null) === 'info')
+                                        <span class="badge bg-info-subtle text-info border border-info-subtle fs-11">
+                                            Advisory
                                         </span>
                                     @else
                                         <span class="badge bg-success-subtle text-success border border-success-subtle fs-11">
@@ -206,6 +212,8 @@
                                             <i class="ri-close-circle-fill text-danger fs-18"></i>
                                         @elseif(($check['status'] ?? null) === 'unknown')
                                             <i class="ri-question-fill text-secondary fs-18"></i>
+                                        @elseif(($check['status'] ?? null) === 'info')
+                                            <i class="ri-information-fill text-info fs-18"></i>
                                         @else
                                             <i class="ri-checkbox-circle-fill text-success fs-18"></i>
                                         @endif
@@ -223,6 +231,10 @@
                                     @elseif(($check['status'] ?? null) === 'unknown')
                                         <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle fs-11">
                                             Not verified
+                                        </span>
+                                    @elseif(($check['status'] ?? null) === 'info')
+                                        <span class="badge bg-info-subtle text-info border border-info-subtle fs-11">
+                                            Advisory
                                         </span>
                                     @else
                                         <span class="badge bg-success-subtle text-success border border-success-subtle fs-11">

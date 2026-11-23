@@ -23,9 +23,15 @@ class ServerScannerServiceTest extends TestCase
      * With $hasRoot = false the session behaves like a plain user: root-only commands
      * answer with the real "permission denied" messages of ufw, grep and tail.
      */
-    protected function fakeRemoteServer(bool $hasRoot = true): void
+    protected function fakeRemoteServer(bool $hasRoot = true, array $extraOutputs = []): void
     {
-        $unprivileged = function (string $command): string {
+        $unprivileged = function (string $command) use ($extraOutputs): string {
+            foreach ($extraOutputs as $needle => $output) {
+                if (str_contains($command, $needle)) {
+                    return $output;
+                }
+            }
+
             return match (true) {
                 str_starts_with($command, 'cat /etc/os-release') => 'PRETTY_NAME="Ubuntu 24.04 LTS"',
                 str_starts_with($command, 'free -m') => "               total        used        free\nMem:            8000        2000        6000\nSwap:           2048           0        2048",
@@ -126,5 +132,63 @@ class ServerScannerServiceTest extends TestCase
             'An unreadable firewall status must not produce an "enable firewall" recommendation.'
         );
         $this->assertFalse(ServerLog::where('server_id', $server->id)->where('log_type', 'auth')->exists());
+    }
+
+    public function test_scan_audits_full_nginx_and_php_fpm_configuration(): void
+    {
+        $this->freezeTime();
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            'nginx -v' => 'nginx version: nginx/1.24.0',
+            'systemctl is-active nginx' => 'active',
+            'nginx -t' => 'nginx: the configuration file /etc/nginx/nginx.conf syntax is ok',
+            'nginx -T' => implode("\n", [
+                '# configuration file /etc/nginx/nginx.conf:',
+                'events { worker_connections 1024; }',
+                'http { gzip on; include /etc/nginx/sites-enabled/*; }',
+                '# configuration file /etc/nginx/sites-enabled/shop:',
+                'server { listen 443 ssl; server_name shop.example.com; ssl_certificate /etc/letsencrypt/live/shop/fullchain.pem;',
+                '  fastcgi_param DB_PASSWORD s3cret-value; }',
+                'server { listen 80; server_name blog.example.com; }',
+            ]),
+            'openssl x509' => "@@cert /etc/letsencrypt/live/shop/fullchain.pem\nnotAfter=".now()->utc()->addDays(5)->format('M j H:i:s Y').' GMT',
+            'php-fpm: maste[r]' => implode("\n", [
+                '@@sapi fpm', 'PHP 8.3.6 (fpm-fcgi)', '@@ini', 'opcache.enable => On => On', 'expose_php => On => On',
+                '@@pools', '[t] NOTICE: [www]', '[t] NOTICE: 	pm = static', '[t] NOTICE: 	pm.max_children = 5', '[t] NOTICE: 	pm.max_requests = 500',
+                '@@processes', '5 256000', '@@saturation', '0',
+            ]),
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertTrue($scan->nginx_config['full_config_read']);
+        $this->assertCount(2, $scan->nginx_config['vhosts']);
+        $this->assertSame(now()->addDays(5)->startOfSecond()->utc()->toIso8601String(), $scan->nginx_config['certificates'][0]['expires_at']);
+        $this->assertSame('fpm', $scan->php_config['ini_source']);
+        $this->assertSame('5', $scan->php_config['fpm']['pools'][0]['pm.max_children']);
+        $this->assertSame([], $scan->incomplete_checks);
+        $this->assertStringNotContainsString('s3cret-value', json_encode([$scan->raw_output, $scan->nginx_config]), 'Configuration dumps must not be stored.');
+
+        $titles = ServerRecommendation::where('server_id', $server->id)->pluck('title')->all();
+        $this->assertContains('Renew TLS Certificate Before It Expires', $titles);
+        $this->assertContains('Enable HTTPS for Sites Served Over Plain HTTP (Nginx)', $titles);
+        $this->assertContains('Hide the Nginx Version (server_tokens off)', $titles);
+        $this->assertContains('Hide the PHP Version (expose_php = Off)', $titles);
+    }
+
+    public function test_scan_without_root_marks_full_nginx_configuration_unverified(): void
+    {
+        $this->fakeRemoteServer(hasRoot: false, extraOutputs: [
+            'nginx -v' => 'nginx version: nginx/1.24.0',
+            'nginx -T' => 'nginx: [emerg] cannot load certificate key "/etc/ssl/private/shop.key": Permission denied',
+            'nginx -t' => 'nginx: [emerg] cannot load certificate key "/etc/ssl/private/shop.key": Permission denied',
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertNull($scan->nginx_config['full_config_read']);
+        $this->assertContains('Nginx full configuration (nginx -T)', $scan->incomplete_checks);
+        $this->assertFalse(ServerRecommendation::where('server_id', $server->id)->where('title', 'like', '%HTTPS%')->exists());
     }
 }

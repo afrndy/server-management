@@ -4,6 +4,10 @@ namespace App\Services;
 
 use App\Models\Server;
 use App\Models\ServerScan;
+use App\Services\ConfigAudit\Parsers\ApacheConfigParser;
+use App\Services\ConfigAudit\Parsers\CertificateParser;
+use App\Services\ConfigAudit\Parsers\NginxConfigParser;
+use App\Services\ConfigAudit\Parsers\PhpRuntimeParser;
 use Carbon\Carbon;
 use Exception;
 
@@ -13,7 +17,11 @@ class ServerScannerService
         protected SshService $sshService,
         protected RecommendationEngineService $recommendationEngine,
         protected ServerLogAnalyzerService $logAnalyzer,
-        protected ServerScoringService $scoringService
+        protected ServerScoringService $scoringService,
+        protected NginxConfigParser $nginxParser,
+        protected ApacheConfigParser $apacheParser,
+        protected PhpRuntimeParser $phpParser,
+        protected CertificateParser $certificateParser,
     ) {}
 
     /**
@@ -54,13 +62,9 @@ class ServerScannerService
             $raw['apache_modules'] = $this->sshService->executePrivileged('apache2ctl -M 2>/dev/null || httpd -M 2>/dev/null');
             $raw['apache_conf'] = $this->sshService->execute('grep -E -i "KeepAlive|MaxRequestWorkers" /etc/apache2/apache2.conf /etc/httpd/conf/httpd.conf 2>/dev/null');
 
-            // 4. PHP inspection
-            $raw['php_v'] = $this->sshService->execute('php -v 2>/dev/null | head -n 1');
-            $raw['php_opcache'] = $this->sshService->execute('php -i 2>/dev/null | grep -i "opcache.enable =>" | head -n 1');
-            $raw['php_memory'] = $this->sshService->execute('php -i 2>/dev/null | grep -i "memory_limit =>" | head -n 1');
-            $raw['php_exec_time'] = $this->sshService->execute('php -i 2>/dev/null | grep -i "max_execution_time =>" | head -n 1');
-            $raw['php_upload'] = $this->sshService->execute('php -i 2>/dev/null | grep -i "upload_max_filesize =>" | head -n 1');
-            $raw['php_fpm_status'] = $this->sshService->execute('systemctl list-units --type=service --state=running 2>/dev/null | grep php');
+            // 4. PHP inspection: php.ini as loaded by PHP-FPM (CLI fallback), pools, worker memory.
+            // Not stored in raw_output: pool dumps can contain env[] secrets.
+            $phpRuntime = $this->sshService->executePrivileged(PhpRuntimeParser::command());
 
             // 5. SSH & Security inspection
             // As root, `sshd -T` prints the effective config (drop-ins and Match defaults resolved).
@@ -87,10 +91,23 @@ class ServerScannerService
             $parsedSystem = $this->parseSystem($raw);
             $parsedNginx = $this->parseNginx($raw);
             $parsedApache = $this->parseApache($raw);
-            $parsedPhp = $this->parsePhp($raw);
+            $parsedPhp = $this->phpParser->parse($phpRuntime);
             $parsedSsh = $this->parseSsh($raw, (int) $server->ssh_port);
             $parsedSecurity = $this->parseSecurity($raw);
-            $incompleteChecks = $this->collectIncompleteChecks($parsedNginx, $parsedApache, $parsedSsh, $parsedSecurity);
+
+            // Full effective web server configuration. The dumps are parsed but never
+            // stored, since vhost files can hold credentials (proxy headers, fastcgi_param).
+            if ($parsedNginx['installed']) {
+                $full = $this->nginxParser->parse($this->sshService->executePrivileged(NginxConfigParser::COMMAND), $parsedNginx['version']);
+                $parsedNginx = $full === null ? ['full_config_read' => null] + $parsedNginx : array_merge($parsedNginx, $full);
+            }
+            if ($parsedApache['installed']) {
+                $full = $this->apacheParser->parse($this->sshService->executePrivileged(ApacheConfigParser::COMMAND));
+                $parsedApache = $full === null ? ['full_config_read' => null] + $parsedApache : array_merge($parsedApache, $full);
+            }
+            [$parsedNginx, $parsedApache] = $this->attachCertificates($parsedNginx, $parsedApache);
+
+            $incompleteChecks = $this->collectIncompleteChecks($parsedNginx, $parsedApache, $parsedPhp, $parsedSsh, $parsedSecurity);
 
             // Determine web server type
             $webServerType = 'none';
@@ -366,44 +383,6 @@ class ServerScannerService
         ];
     }
 
-    protected function parsePhp(array $raw): array
-    {
-        $installed = ! empty($raw['php_v']);
-        $version = 'Not Installed';
-        if ($installed && preg_match('/PHP\s+([0-9\.]+)/i', $raw['php_v'], $m)) {
-            $version = $m[1];
-        }
-
-        $opcacheEnabled = stripos($raw['php_opcache'] ?? '', 'On') !== false || stripos($raw['php_opcache'] ?? '', '1') !== false;
-
-        $memoryLimit = '128M';
-        if (preg_match('/memory_limit\s*=>\s*([^=\s]+)/i', $raw['php_memory'] ?? '', $m)) {
-            $memoryLimit = $m[1];
-        }
-
-        $maxExecTime = '30';
-        if (preg_match('/max_execution_time\s*=>\s*([^=\s]+)/i', $raw['php_exec_time'] ?? '', $m)) {
-            $maxExecTime = $m[1];
-        }
-
-        $uploadMax = '2M';
-        if (preg_match('/upload_max_filesize\s*=>\s*([^=\s]+)/i', $raw['php_upload'] ?? '', $m)) {
-            $uploadMax = $m[1];
-        }
-
-        $hasFpm = ! empty($raw['php_fpm_status']);
-
-        return [
-            'installed' => $installed,
-            'version' => $version,
-            'opcache_enabled' => $opcacheEnabled,
-            'memory_limit' => $memoryLimit,
-            'max_execution_time' => $maxExecTime,
-            'upload_max_filesize' => $uploadMax,
-            'fpm_active' => $hasFpm,
-        ];
-    }
-
     protected function parseSsh(array $raw, int $connectedPort = 22): array
     {
         if (SshService::isPermissionDenied($raw['sshd_config'] ?? '')) {
@@ -476,7 +455,7 @@ class ServerScannerService
      *
      * @return array<int, string>
      */
-    protected function collectIncompleteChecks(array $nginx, array $apache, array $ssh, array $security): array
+    protected function collectIncompleteChecks(array $nginx, array $apache, array $php, array $ssh, array $security): array
     {
         $incomplete = [];
 
@@ -492,7 +471,65 @@ class ServerScannerService
         if (! empty($apache['installed']) && $apache['mod_deflate'] === null) {
             $incomplete[] = 'Apache module list';
         }
+        if (! empty($nginx['installed']) && array_key_exists('full_config_read', $nginx) && $nginx['full_config_read'] === null) {
+            $incomplete[] = 'Nginx full configuration (nginx -T)';
+        }
+        if (! empty($apache['installed']) && array_key_exists('full_config_read', $apache) && $apache['full_config_read'] === null) {
+            $incomplete[] = 'Apache full configuration';
+        }
+        if (is_array($php['fpm'] ?? null) && $php['fpm']['pools'] === null) {
+            $incomplete[] = 'PHP-FPM pool configuration (php-fpm -tt)';
+        }
+
+        $certificates = [...($nginx['certificates'] ?? []), ...($apache['certificates'] ?? [])];
+        if ($certificates !== [] && array_filter($certificates, fn (array $certificate): bool => ! empty($certificate['expires_at'])) === []) {
+            $incomplete[] = 'TLS certificate files';
+        }
 
         return $incomplete;
+    }
+
+    /**
+     * Read the expiry date of every certificate referenced by the web server vhosts.
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    protected function attachCertificates(array $nginx, array $apache): array
+    {
+        $paths = [];
+        foreach ([$nginx, $apache] as $config) {
+            foreach ($config['vhosts'] ?? [] as $vhost) {
+                array_push($paths, ...($vhost['certificates'] ?? []));
+            }
+        }
+
+        $safePaths = CertificateParser::safePaths($paths);
+        if ($safePaths === []) {
+            return [$nginx, $apache];
+        }
+
+        $details = $this->certificateParser->parse($this->sshService->executePrivileged(CertificateParser::command($safePaths)));
+
+        $describe = function (array $config) use ($details): array {
+            if (! isset($config['vhosts'])) {
+                return $config;
+            }
+
+            $certificates = [];
+            foreach ($config['vhosts'] as $vhost) {
+                foreach ($vhost['certificates'] ?? [] as $path) {
+                    $certificates[$path] ??= ['path' => $path, 'expires_at' => $details[$path]['expires_at'] ?? null, 'subject' => $details[$path]['subject'] ?? null, 'sites' => []];
+                    array_push($certificates[$path]['sites'], ...($vhost['names'] ?? []));
+                }
+            }
+            foreach ($certificates as $path => $certificate) {
+                $certificates[$path]['sites'] = array_values(array_unique($certificate['sites']));
+            }
+            $config['certificates'] = array_values($certificates);
+
+            return $config;
+        };
+
+        return [$describe($nginx), $describe($apache)];
     }
 }

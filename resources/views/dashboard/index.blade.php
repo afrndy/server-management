@@ -214,6 +214,8 @@
                                                 <span class="badge badge-soft-primary"><i class="ri-code-s-slash-line"></i> PHP</span>
                                             @elseif($rec->category === 'security')
                                                 <span class="badge badge-soft-warning"><i class="ri-shield-line"></i> Security</span>
+                                            @elseif($rec->category === 'tls')
+                                                <span class="badge badge-soft-warning"><i class="ri-lock-line"></i> TLS</span>
                                             @elseif($rec->category === 'log_issue')
                                                 <span class="badge badge-soft-danger"><i class="ri-alert-line"></i> Log Alert</span>
                                             @else
