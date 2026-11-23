@@ -339,8 +339,26 @@
                 </div>
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
-                        @forelse($server->recommendations as $rec)
-                            <div class="list-group-item p-3 {{ $rec->is_resolved ? 'bg-light opacity-75' : '' }}">
+                        @php
+                            $openRecommendations = $server->recommendations->where('is_resolved', false)->values();
+                            $resolvedRecommendations = $server->recommendations->where('is_resolved', true)->values();
+                        @endphp
+                        @if($openRecommendations->isEmpty())
+                            <div class="p-5 text-center text-muted">
+                                <i class="ri-checkbox-circle-fill text-success fs-36 d-block mb-2"></i>
+                                <h6 class="fw-bold">No open issues</h6>
+                                <p class="fs-12 mb-0">{{ $resolvedRecommendations->isEmpty() ? 'Your server configurations and logs are running in prime condition.' : 'Every remaining finding has been marked resolved.' }}</p>
+                            </div>
+                        @endif
+                        @foreach($openRecommendations->concat($resolvedRecommendations) as $rec)
+                            @if($rec->is_resolved && $loop->index === $openRecommendations->count())
+                                <div class="list-group-item p-2 text-center bg-light">
+                                    <button type="button" class="btn btn-sm btn-link text-muted text-decoration-none" onclick="document.querySelectorAll('.resolved-recommendation').forEach((el) => el.classList.toggle('d-none'))">
+                                        <i class="ri-eye-line align-middle"></i> Show / hide {{ $resolvedRecommendations->count() }} resolved
+                                    </button>
+                                </div>
+                            @endif
+                            <div class="list-group-item p-3 {{ $rec->is_resolved ? 'bg-light opacity-75 resolved-recommendation d-none' : '' }}">
                                 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start gap-2 mb-2">
                                     <div class="d-flex align-items-center gap-2">
                                         @if($rec->severity === 'critical')
@@ -407,13 +425,7 @@
                                     </div>
                                 @endif
                             </div>
-                        @empty
-                            <div class="p-5 text-center text-muted">
-                                <i class="ri-checkbox-circle-fill text-success fs-36 d-block mb-2"></i>
-                                <h6 class="fw-bold">No optimization issues detected!</h6>
-                                <p class="fs-12 mb-0">Your server configurations and logs are running in prime condition.</p>
-                            </div>
-                        @endforelse
+                        @endforeach
                     </div>
                 </div>
             </div>

@@ -5,6 +5,7 @@ namespace Tests\Feature\Http\Controllers;
 use App\Jobs\ScanServer;
 use App\Models\AuditLog;
 use App\Models\Server;
+use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
 use App\Models\User;
 use App\Services\SshService;
@@ -249,6 +250,22 @@ class ServerControllerTest extends TestCase
 
         $this->actingAs(User::factory()->role('viewer')->create())->getJson(route('servers.scan-status', $server))
             ->assertJson(['in_progress' => false, 'last_outcome' => 'cancelled']);
+    }
+
+    public function test_resolved_recommendations_are_hidden_behind_a_toggle(): void
+    {
+        $server = Server::factory()->create();
+        foreach (['Open Finding' => false, 'Resolved Finding' => true] as $title => $isResolved) {
+            ServerRecommendation::create([
+                'server_id' => $server->id, 'category' => 'security', 'rule_key' => 'security:'.str($title)->slug(), 'severity' => 'warning',
+                'title' => $title, 'description' => 'd', 'current_value' => 'c', 'recommended_value' => 'r', 'impact' => 'i', 'fix_command' => 'f',
+                'is_resolved' => $isResolved,
+            ]);
+        }
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSeeInOrder(['Open Finding', 'Show / hide 1 resolved', 'resolved-recommendation d-none', 'Resolved Finding'], false);
     }
 
     public function test_server_page_keeps_following_a_running_scan_after_refresh(): void
