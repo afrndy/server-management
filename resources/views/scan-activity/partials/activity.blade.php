@@ -230,8 +230,8 @@
                             </td>
                             <td class="fs-12">
                                 @if(isset($metadata['performance_score']))
-                                    <span class="text-success fw-semibold">{{ $metadata['performance_score'] }}</span> perf
-                                    &middot; <span class="text-primary fw-semibold">{{ $metadata['security_score'] }}</span> sec
+                                    <div class="text-nowrap"><span class="text-muted">Performance</span> <span class="text-success fw-semibold">{{ $metadata['performance_score'] }}</span></div>
+                                    <div class="text-nowrap"><span class="text-muted">Security</span> <span class="text-primary fw-semibold">{{ $metadata['security_score'] }}</span></div>
                                 @else
                                     <span class="text-muted">—</span>
                                 @endif
