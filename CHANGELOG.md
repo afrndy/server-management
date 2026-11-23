@@ -2,7 +2,7 @@
 
 Ringkasan semua perubahan yang dikerjakan pada aplikasi Velzon Server Management, berurutan dari yang pertama. Setiap bagian mencantumkan commit git-nya. Untuk detail kode, lihat `git show <commit>`.
 
-**Status akhir:** 298 test lulus. Seluruh teks antarmuka berbahasa Inggris.
+**Status akhir:** 301 test lulus. Seluruh teks antarmuka berbahasa Inggris.
 
 ## Daftar isi
 
@@ -256,6 +256,18 @@ Review keamanan menemukan dua masalah di pembacaan log baru dan dua XSS lama. Se
 - **XSS di tombol Copy** (kode lama). Isi log bisa menjalankan JavaScript lewat `addslashes` di dalam template literal, misalnya dari User-Agent jahat di access log. Tombol Copy kini membaca teks dari atribut `data-copy`.
 - **XSS nama server di grafik dashboard** (kode lama). `{!! json_encode() !!}` diganti `@json()`.
 
+## 21. Temuan dari scan server sungguhan
+
+Bagian 16 sampai 20 diuji dengan scan nyata ke **simgos** (AlmaLinux 9.4, login root) dan **bucket s3** (Ubuntu 26.04, lewat sudo). Kedua scan selesai tanpa error. Dua bug ditemukan dan diperbaiki:
+
+- **Sisa prompt sudo-rs masuk ke output.** Ubuntu 26.04 memakai sudo-rs, yang menampilkan prompt sebagai `[sudo: <prompt>] Password: `, menampilkan bintang untuk setiap karakter password, lalu menghapusnya dengan backspace. Sisa baris itu terbawa ke awal output **setiap** perintah sudo. Akibatnya, log yang sebenarnya tidak ada tetap tersimpan sebagai entri. Sekarang sisa baris prompt dibuang setelah password diketik (`PrivilegedCommandRunner::stripPromptRemainder`).
+- **`/etc/shadow` di RHEL tidak diperiksa.** Di RHEL mode file ini `000`, dan `stat -c %a` mencetaknya sebagai `0`. Parser mensyaratkan 3 digit, jadi file ini dilewati. Sekarang mode 1 sampai 4 digit diterima.
+
+Catatan lain dari scan (belum diubah):
+- simgos: pengaturan MySQL **Not verified**, karena root tidak bisa login ke MySQL tanpa password. Perilaku ini memang yang diharapkan.
+- simgos: rekomendasi "SSH Brute-Force Attack In Progress" muncul enam kali (satu per IP penyerang), dengan judul yang hanya berbeda di jumlah percobaan. Nama IP belum ditampilkan di judul.
+- Di RHEL, kolom lokasi log tetap menampilkan path Debian (`/var/log/apache2/...`, `/var/log/auth.log`), padahal file yang dibaca adalah `/var/log/httpd/...` dan `/var/log/secure`. Ini hanya soal tampilan.
+
 ---
 
 ## Cara menjalankan
@@ -287,7 +299,7 @@ Scan berjalan di **queue worker**, bukan di web server. Tanpa worker, scan terta
 **Rencana berikutnya:** semua item rencana sebelumnya sudah dikerjakan (bagian 16 sampai 19). Belum ada rencana baru.
 
 **Belum diuji di server sungguhan (bagian 16 sampai 19):**
-- semua perintah SSH baru (database, hardening, log baru) hanya diuji dengan keluaran palsu di test PHP
-- perintah perbaikan baru untuk database, kernel, SSH, dan hardening
+- perintah SSH baru untuk database, hardening, dan log sudah diuji di simgos dan bucket s3 (lihat bagian 21). Redis dan PostgreSQL belum diuji karena tidak terpasang di kedua server.
+- perintah perbaikan baru untuk database, kernel, SSH, dan hardening (belum dijalankan di server mana pun)
 - tampilan laporan cetak di browser dan hasil "Save as PDF"
 - Migrasi `database_config` dan `hardening_config` sudah dijalankan di database lokal (23 November 2026).

@@ -52,6 +52,8 @@ class PrivilegedCommandRunner
                 if ($this->endsWithPrompt($output, $method)) {
                     return ['output' => '', 'authenticated' => false];
                 }
+
+                $output = $this->stripPromptRemainder($output);
             }
 
             $output = $this->clean($output, $password);
@@ -109,6 +111,19 @@ class PrivilegedCommandRunner
         return $method === 'su'
             ? (bool) preg_match(self::SU_PROMPT_REGEX, $trimmed)
             : str_ends_with($trimmed, self::SUDO_PROMPT);
+    }
+
+    /**
+     * Drop what is left of the prompt line after the password was typed.
+     *
+     * sudo-rs (Ubuntu 26.04) wraps a custom prompt as "[sudo: <prompt>] Password: ", prints an
+     * asterisk per typed character and erases them with backspaces. Reading stops right after our
+     * prompt text, so "] Password: ****\b \b..." would otherwise lead every command's output.
+     * Only a line made of prompt text, asterisks, spaces and backspaces is removed.
+     */
+    protected function stripPromptRemainder(string $output): string
+    {
+        return (string) preg_replace('/\A(?:[^\n]*[Pp]assword: ?)?[ *\x08]*\r?\n/', '', $output, 1);
     }
 
     protected function clean(string $output, ?string $password): string

@@ -149,13 +149,15 @@ class HardeningParser
     }
 
     /**
+     * `stat -c %a` drops leading zeros: /etc/shadow on RHEL (mode 000) prints as "0".
+     *
      * @return array<int, array{path: string, mode: string, owner: string}>
      */
     protected function parseFiles(string $body): array
     {
         $files = [];
         foreach ($this->lines($body) as $line) {
-            if (preg_match('/^(\d{3,4})\s+(\S+)\s+(\/\S+)$/', $line, $m) && isset(self::FILE_MAX_MODE[$m[3]])) {
+            if (preg_match('/^([0-7]{1,4})\s+(\S+)\s+(\/\S+)$/', $line, $m) && isset(self::FILE_MAX_MODE[$m[3]])) {
                 $files[] = ['path' => $m[3], 'mode' => $m[1], 'owner' => $m[2]];
             }
         }

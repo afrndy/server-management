@@ -84,6 +84,16 @@ class HardeningParserTest extends TestCase
         $this->assertSame(['good-user', 'svc$'], $result['empty_password_accounts']);
     }
 
+    public function test_rhel_shadow_mode_000_is_kept(): void
+    {
+        $result = (new HardeningParser)->parse("@@files\n0 root /etc/shadow\n0 root /etc/gshadow\n");
+
+        $this->assertSame([
+            ['path' => '/etc/shadow', 'mode' => '0', 'owner' => 'root'],
+            ['path' => '/etc/gshadow', 'mode' => '0', 'owner' => 'root'],
+        ], $result['files']);
+    }
+
     public function test_only_known_services_are_reported(): void
     {
         $result = (new HardeningParser)->parse("@@services\nvsftpd\nmystery-daemon\ntelnet.socket\n");

@@ -46,6 +46,29 @@ class PrivilegedCommandRunnerTest extends TestCase
         $this->assertStringContainsString("sudo -p '".PrivilegedCommandRunner::SUDO_PROMPT."' -- sh -c 'id -u'", $executedCommand);
     }
 
+    public function test_sudo_rs_prompt_remainder_and_asterisk_feedback_are_removed_from_output(): void
+    {
+        $ssh = $this->sshPrinting([
+            '[sudo: '.PrivilegedCommandRunner::SUDO_PROMPT,
+            "] Password: ******\x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\r\nnot_found\r\n",
+        ]);
+        $ssh->shouldReceive('write')->once();
+
+        $result = (new PrivilegedCommandRunner)->run($ssh, 'sudo', 'ls /var/log/none', 's3cret');
+
+        $this->assertSame(['output' => 'not_found', 'authenticated' => true], $result);
+    }
+
+    public function test_first_output_line_is_kept_when_it_is_not_prompt_residue(): void
+    {
+        $ssh = $this->sshPrinting([PrivilegedCommandRunner::SUDO_PROMPT, "uid=0(root)\r\nsecond\r\n"]);
+        $ssh->shouldReceive('write')->once();
+
+        $result = (new PrivilegedCommandRunner)->run($ssh, 'sudo', 'id', 's3cret');
+
+        $this->assertSame("uid=0(root)\nsecond", $result['output']);
+    }
+
     public function test_sudo_reports_failure_when_prompt_appears_again_after_wrong_password(): void
     {
         $ssh = $this->sshPrinting([
