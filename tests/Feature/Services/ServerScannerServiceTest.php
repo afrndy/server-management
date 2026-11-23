@@ -167,6 +167,7 @@ class ServerScannerServiceTest extends TestCase
         $this->assertSame('fpm', $scan->php_config['ini_source']);
         $this->assertSame('5', $scan->php_config['fpm']['pools'][0]['pm.max_children']);
         $this->assertSame([], $scan->incomplete_checks);
+        $this->assertSame('recommendations', $server->fresh()->scan_step, 'The scan reports its stages up to the last one.');
         $this->assertStringNotContainsString('s3cret-value', json_encode([$scan->raw_output, $scan->nginx_config]), 'Configuration dumps must not be stored.');
 
         $titles = ServerRecommendation::where('server_id', $server->id)->pluck('title')->all();

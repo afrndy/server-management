@@ -30,12 +30,14 @@ class ServerScannerService
     public function scan(Server $server): ServerScan
     {
         try {
+            $server->markScanStep('connecting');
             $this->sshService->connect($server);
             $privilege = $this->sshService->resolvePrivilege();
             $isElevated = $privilege['method'] !== 'none';
             $raw = [];
 
             // 1. System specs & metrics
+            $server->markScanStep('system');
             $raw['os_release'] = $this->sshService->execute('cat /etc/os-release 2>/dev/null');
             $raw['uname'] = $this->sshService->execute('uname -a 2>/dev/null');
             $raw['uptime'] = $this->sshService->execute('uptime 2>/dev/null');
@@ -45,6 +47,7 @@ class ServerScannerService
             $raw['cpu_info'] = $this->sshService->execute('lscpu 2>/dev/null | grep "Model name" | head -n 1');
 
             // 2. Nginx inspection
+            $server->markScanStep('services');
             $raw['nginx_v'] = $this->sshService->execute('nginx -v 2>&1');
             $raw['nginx_status'] = $this->sshService->execute('systemctl is-active nginx 2>/dev/null');
             $raw['nginx_test'] = $this->sshService->executePrivileged('nginx -t 2>&1');
@@ -67,6 +70,7 @@ class ServerScannerService
             $phpRuntime = $this->sshService->executePrivileged(PhpRuntimeParser::command());
 
             // 5. SSH & Security inspection
+            $server->markScanStep('security');
             // As root, `sshd -T` prints the effective config (drop-ins and Match defaults resolved).
             // Errors are kept (2>&1) so unreadable files are detected instead of silently ignored.
             $raw['sshd_config'] = $isElevated
@@ -97,6 +101,7 @@ class ServerScannerService
 
             // Full effective web server configuration. The dumps are parsed but never
             // stored, since vhost files can hold credentials (proxy headers, fastcgi_param).
+            $server->markScanStep('config');
             if ($parsedNginx['installed']) {
                 $full = $this->nginxParser->parse($this->sshService->executePrivileged(NginxConfigParser::COMMAND), $parsedNginx['version']);
                 $parsedNginx = $full === null ? ['full_config_read' => null] + $parsedNginx : array_merge($parsedNginx, $full);
@@ -163,12 +168,14 @@ class ServerScannerService
             ]);
 
             // Read & analyze logs
+            $server->markScanStep('logs');
             $logResult = $this->logAnalyzer->analyzeLogs($server, $this->sshService);
             if ($logResult['unreadable'] !== []) {
                 $scan->update(['incomplete_checks' => array_merge($incompleteChecks, $logResult['unreadable'])]);
             }
 
             // Generate Recommendations based on scan & logs
+            $server->markScanStep('recommendations');
             $this->recommendationEngine->generate($server, $scan);
 
             return $scan;

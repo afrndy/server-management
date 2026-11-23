@@ -389,13 +389,16 @@ class ServerController extends Controller
      */
     public function scan(Server $server)
     {
+        // The progress dialog re-opens after the redirect and follows the scan until it ends.
+        $watch = ['url' => route('servers.scan-status', $server), 'name' => $server->name];
+
         if ($server->isScanInProgress()) {
-            return back()->with('warning', 'A scan for this server is already in progress.');
+            return back()->with('warning', 'A scan for this server is already in progress.')->with('scan_watch', $watch);
         }
 
         $this->queueScan($server, 'manual');
 
-        return back()->with('success', 'Scan started in the background. This page updates automatically when it finishes.');
+        return back()->with('success', 'Scan started in the background. This page updates automatically when it finishes.')->with('scan_watch', $watch);
     }
 
     /**
@@ -407,6 +410,7 @@ class ServerController extends Controller
             'in_progress' => $server->isScanInProgress(),
             'waiting_for_worker' => $server->isWaitingForQueueWorker(),
             'scan_state' => $server->scan_state,
+            'scan_step' => $server->scan_step,
             'status' => $server->status,
             'last_scanned_at' => $server->last_scanned_at?->toIso8601String(),
             'last_error' => $server->last_error,

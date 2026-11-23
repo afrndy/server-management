@@ -16,6 +16,19 @@ class Server extends Model
      */
     public const QUEUE_WORKER_GRACE_SECONDS = 60;
 
+    /**
+     * Stages a running scan reports, in order, with the label shown in the progress dialog.
+     */
+    public const SCAN_STEPS = [
+        'connecting' => 'Connecting via SSH & checking root access',
+        'system' => 'Reading OS, CPU, memory & disk',
+        'services' => 'Inspecting Nginx, Apache & PHP-FPM',
+        'security' => 'Checking SSH, firewall & security updates',
+        'config' => 'Auditing full web server configuration & TLS certificates',
+        'logs' => 'Reading & analyzing server logs',
+        'recommendations' => 'Scoring & generating recommendations',
+    ];
+
     protected $fillable = [
         'name',
         'ip_address',
@@ -34,6 +47,7 @@ class Server extends Model
         'status',
         'scan_state',
         'scan_state_changed_at',
+        'scan_step',
         'last_scanned_at',
         'last_error',
         'os_info',
@@ -125,7 +139,15 @@ class Server extends Model
 
     public function markScanState(?string $state): void
     {
-        $this->forceFill(['scan_state' => $state, 'scan_state_changed_at' => $state ? now() : null])->saveQuietly();
+        $this->forceFill(['scan_state' => $state, 'scan_state_changed_at' => $state ? now() : null, 'scan_step' => null])->saveQuietly();
+    }
+
+    /**
+     * Record which stage a running scan has reached (shown live in the progress dialog).
+     */
+    public function markScanStep(string $step): void
+    {
+        $this->forceFill(['scan_step' => $step])->saveQuietly();
     }
 
     public function getRamUsagePercentageAttribute(): int

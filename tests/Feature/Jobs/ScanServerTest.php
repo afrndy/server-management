@@ -27,7 +27,11 @@ class ScanServerTest extends TestCase
         $server = Server::factory()->create();
         $server->markScanState('queued');
         $scan = new ServerScan(['performance_score' => 90, 'security_score' => 70, 'privilege_method' => 'sudo']);
-        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->once()->andReturn($scan));
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->once()->andReturnUsing(function (Server $scanned) use ($scan): ServerScan {
+            $scanned->markScanStep('logs');
+
+            return $scan;
+        }));
 
         ScanServer::dispatchSync($server, $user->id, 'manual');
 
@@ -36,6 +40,7 @@ class ScanServerTest extends TestCase
         $this->assertSame('Budi', $log->user_name);
         $this->assertSame(['trigger' => 'manual', 'performance_score' => 90, 'security_score' => 70, 'root_access' => 'sudo'], $log->metadata);
         $this->assertNull($server->fresh()->scan_state);
+        $this->assertNull($server->fresh()->scan_step, 'A finished scan must not leave a stage behind.');
     }
 
     public function test_failed_scan_is_audited_and_clears_scan_state(): void

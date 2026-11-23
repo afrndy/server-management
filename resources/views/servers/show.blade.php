@@ -1188,20 +1188,10 @@
 @endsection
 
 @push('scripts')
-@if($server->isScanInProgress())
+@if($server->isScanInProgress() && ! session('scan_watch'))
 <script>
-    // Background scan running: poll until it finishes, then reload to show the results.
-    (function pollScanStatus() {
-        setTimeout(() => {
-            fetch('{{ route('servers.scan-status', $server) }}', {headers: {'Accept': 'application/json'}})
-                .then(response => response.json())
-                .then(data => {
-                    document.getElementById('queueWorkerWarning')?.classList.toggle('d-none', !data.waiting_for_worker);
-                    data.in_progress ? pollScanStatus() : window.location.reload();
-                })
-                .catch(() => pollScanStatus());
-        }, 4000);
-    })();
+    // Background scan running: keep the progress dialog open (also after a refresh) until it finishes.
+    document.addEventListener('DOMContentLoaded', () => watchScan(@json(route('servers.scan-status', $server)), @json($server->name)));
 </script>
 @endif
 <script>

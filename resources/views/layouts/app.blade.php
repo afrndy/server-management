@@ -557,42 +557,48 @@
         </div>
     </div>
 
-    <!-- Global Server Scan Progress Modal -->
+    <!-- Global Server Scan Progress Modal: follows the real stage of the background scan -->
     <div class="modal fade" id="globalScanModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content shadow-lg border-0">
                 <div class="modal-body p-4 text-center">
                     <div class="mb-3">
                         <div class="avatar-md mx-auto rounded-circle bg-light d-flex align-items-center justify-content-center text-primary" style="width: 64px; height: 64px;">
-                            <i class="ri-radar-fill fs-32 text-primary" style="animation: spin-scan 2s linear infinite;"></i>
+                            <i class="ri-radar-fill fs-32 text-primary" id="globalScanIcon" style="animation: spin-scan 2s linear infinite;"></i>
                         </div>
                     </div>
                     <h5 class="fw-bold text-dark mb-1" id="globalScanTitle">Scanning Server Configuration</h5>
-                    <p class="text-muted fs-13 mb-3" id="globalScanSubtitle">Connecting via SSH to audit system health, web servers, and logs...</p>
-                    
+                    <p class="text-muted fs-13 mb-3" id="globalScanSubtitle">Queuing the scan...</p>
+
                     <div class="progress mb-3" style="height: 10px;">
-                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="globalScanProgressBar" role="progressbar" style="width: 20%;"></div>
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="globalScanProgressBar" role="progressbar" style="width: 5%;"></div>
                     </div>
 
-                    <div class="p-3 bg-light rounded text-start fs-12 border">
-                        <div class="d-flex align-items-center mb-2" id="step1">
-                            <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
-                            <span class="text-dark fw-medium">1. Establishing secure SSH connection</span>
+                    <div class="p-3 bg-light rounded text-start fs-12 border" id="globalScanSteps">
+                        <div class="d-flex align-items-center mb-2 text-muted" data-scan-step="queued">
+                            <span class="scan-step-icon me-2"><i class="ri-time-line"></i></span>
+                            <span>Queued, waiting for the queue worker</span>
                         </div>
-                        <div class="d-flex align-items-center mb-2 text-muted" id="step2">
-                            <i class="ri-time-line me-2"></i>
-                            <span>2. Auditing hardware, OS &amp; memory allocations</span>
-                        </div>
-                        <div class="d-flex align-items-center mb-2 text-muted" id="step3">
-                            <i class="ri-time-line me-2"></i>
-                            <span>3. Inspecting Nginx, Apache &amp; PHP OPcache</span>
-                        </div>
-                        <div class="d-flex align-items-center text-muted" id="step4">
-                            <i class="ri-time-line me-2"></i>
-                            <span>4. Analyzing logs &amp; computing performance scores</span>
-                        </div>
+                        @foreach(\App\Models\Server::SCAN_STEPS as $stepKey => $stepLabel)
+                            <div class="d-flex align-items-center text-muted {{ $loop->last ? '' : 'mb-2' }}" data-scan-step="{{ $stepKey }}">
+                                <span class="scan-step-icon me-2"><i class="ri-time-line"></i></span>
+                                <span>{{ $stepLabel }}</span>
+                            </div>
+                        @endforeach
                     </div>
-                    <small class="text-muted mt-3 d-block fs-11">Please wait while the remote diagnostics complete...</small>
+
+                    <div class="alert alert-warning text-start fs-12 py-2 mt-3 mb-0 d-none" id="globalScanWorkerWarning">
+                        <i class="ri-error-warning-line me-1"></i>
+                        <strong>The queue worker does not seem to be running.</strong>
+                        Start <code>start-app.bat</code> or run <code>php artisan queue:work --timeout=660 --tries=1</code> in a separate terminal; the scan starts as soon as it is up.
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mt-3">
+                        <small class="text-muted fs-11 text-start" id="globalScanFooter">This dialog follows the scan and closes when it finishes.</small>
+                        <button type="button" class="btn btn-sm btn-light border ms-2 text-nowrap" data-bs-dismiss="modal">
+                            <i class="ri-eye-off-line me-1"></i> Run in background
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -629,8 +635,100 @@
             });
         }
 
-        // Global Progress Indicator for Server Scan forms
+        // Server scan progress dialog. Scans run in the background queue; the dialog polls the
+        // real scan stage until the scan ends, then reloads the page to show the results.
+        const scanStepKeys = ['queued', ...@json(array_keys(\App\Models\Server::SCAN_STEPS))];
+
+        function renderScanStep(currentStep) {
+            const currentIndex = Math.max(0, scanStepKeys.indexOf(currentStep));
+            document.querySelectorAll('#globalScanSteps [data-scan-step]').forEach(function(row) {
+                const index = scanStepKeys.indexOf(row.dataset.scanStep);
+                const icon = row.querySelector('.scan-step-icon');
+                row.classList.remove('text-muted', 'text-success', 'text-dark', 'fw-medium');
+                if (index < currentIndex) {
+                    row.classList.add('text-success');
+                    icon.innerHTML = '<i class="ri-checkbox-circle-fill fs-15"></i>';
+                } else if (index === currentIndex) {
+                    row.classList.add('text-dark', 'fw-medium');
+                    icon.innerHTML = '<span class="spinner-border spinner-border-sm text-primary"></span>';
+                } else {
+                    row.classList.add('text-muted');
+                    icon.innerHTML = '<i class="ri-time-line"></i>';
+                }
+            });
+
+            const bar = document.getElementById('globalScanProgressBar');
+            if (bar) {
+                bar.style.width = Math.round(((currentIndex + 0.5) / scanStepKeys.length) * 100) + '%';
+            }
+        }
+
+        function openScanModal(serverName, subtitle) {
+            const modalEl = document.getElementById('globalScanModal');
+            if (!modalEl || typeof bootstrap === 'undefined') {
+                return;
+            }
+            document.getElementById('globalScanTitle').innerText = serverName ? 'Scanning ' + serverName : 'Scanning Server Configuration';
+            document.getElementById('globalScanSubtitle').innerText = subtitle;
+            renderScanStep('queued');
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+
+        function finishScanModal(succeeded, message) {
+            document.querySelectorAll('#globalScanSteps [data-scan-step]').forEach(function(row) {
+                const icon = row.querySelector('.scan-step-icon');
+                if (succeeded) {
+                    row.classList.remove('text-muted', 'text-dark', 'fw-medium');
+                    row.classList.add('text-success');
+                    icon.innerHTML = '<i class="ri-checkbox-circle-fill fs-15"></i>';
+                } else if (icon.querySelector('.spinner-border')) {
+                    // The stage that was running when the scan stopped.
+                    row.classList.remove('text-dark');
+                    row.classList.add('text-danger');
+                    icon.innerHTML = '<i class="ri-close-circle-fill fs-15"></i>';
+                }
+            });
+            const bar = document.getElementById('globalScanProgressBar');
+            bar.style.width = '100%';
+            bar.classList.remove('progress-bar-animated', 'bg-primary');
+            bar.classList.add(succeeded ? 'bg-success' : 'bg-danger');
+            document.getElementById('globalScanIcon').style.animation = 'none';
+            document.getElementById('globalScanSubtitle').innerText = succeeded ? 'Scan completed. Loading the results...' : 'Scan failed: ' + (message || 'unknown error');
+            setTimeout(function() { window.location.reload(); }, succeeded ? 1200 : 4000);
+        }
+
+        /**
+         * Show the progress dialog for a queued/running scan and follow it until it ends.
+         */
+        window.watchScan = function(statusUrl, serverName) {
+            openScanModal(serverName, 'Waiting for the scan to start...');
+            const subtitle = document.getElementById('globalScanSubtitle');
+            const workerWarning = document.getElementById('globalScanWorkerWarning');
+
+            (function poll() {
+                fetch(statusUrl, {headers: {'Accept': 'application/json'}})
+                    .then(function(response) { return response.json(); })
+                    .then(function(data) {
+                        workerWarning.classList.toggle('d-none', !data.waiting_for_worker);
+                        document.getElementById('queueWorkerWarning')?.classList.toggle('d-none', !data.waiting_for_worker);
+
+                        if (data.in_progress) {
+                            const running = data.scan_state === 'running';
+                            renderScanStep(running ? (data.scan_step || 'connecting') : 'queued');
+                            subtitle.innerText = running ? 'Auditing the server over SSH. This can take a few minutes.' : 'Waiting for the queue worker to pick up the scan...';
+                            setTimeout(poll, 2000);
+
+                            return;
+                        }
+
+                        finishScanModal(data.status !== 'error', data.last_error);
+                    })
+                    .catch(function() { setTimeout(poll, 4000); });
+            })();
+        };
+
         document.addEventListener('DOMContentLoaded', function() {
+            // Scan buttons: show the dialog straight away; after the redirect it re-opens and follows the scan.
             document.querySelectorAll('form[action*="/scan"]').forEach(function(form) {
                 form.addEventListener('submit', function() {
                     const btn = form.querySelector('button[type="submit"]') || form.querySelector('button');
@@ -639,44 +737,13 @@
                         btn.style.pointerEvents = 'none';
                         btn.innerHTML = '<span class="spinner-border spinner-border-sm text-success me-1" role="status"></span> Scanning...';
                     }
-
-                    const modalEl = document.getElementById('globalScanModal');
-                    if (modalEl && typeof bootstrap !== 'undefined') {
-                        const serverName = form.getAttribute('data-server-name') || '';
-                        const titleEl = document.getElementById('globalScanTitle');
-                        if (titleEl && serverName) {
-                            titleEl.innerText = 'Scanning ' + serverName;
-                        }
-
-                        const modal = new bootstrap.Modal(modalEl);
-                        modal.show();
-
-                        const bar = document.getElementById('globalScanProgressBar');
-                        const step1 = document.getElementById('step1');
-                        const step2 = document.getElementById('step2');
-                        const step3 = document.getElementById('step3');
-                        const step4 = document.getElementById('step4');
-
-                        setTimeout(() => {
-                            if (bar) bar.style.width = '45%';
-                            if (step1) step1.innerHTML = '<i class="ri-checkbox-circle-fill text-success me-2 fs-15"></i> <span class="text-success fw-medium">1. SSH connection established</span>';
-                            if (step2) step2.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-2"></span> <span class="text-dark fw-medium">2. Auditing hardware, OS &amp; memory</span>';
-                        }, 1000);
-
-                        setTimeout(() => {
-                            if (bar) bar.style.width = '70%';
-                            if (step2) step2.innerHTML = '<i class="ri-checkbox-circle-fill text-success me-2 fs-15"></i> <span class="text-success fw-medium">2. OS &amp; resources audited</span>';
-                            if (step3) step3.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-2"></span> <span class="text-dark fw-medium">3. Inspecting Nginx, Apache &amp; PHP</span>';
-                        }, 2200);
-
-                        setTimeout(() => {
-                            if (bar) bar.style.width = '90%';
-                            if (step3) step3.innerHTML = '<i class="ri-checkbox-circle-fill text-success me-2 fs-15"></i> <span class="text-success fw-medium">3. Web servers &amp; OPcache verified</span>';
-                            if (step4) step4.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-2"></span> <span class="text-dark fw-medium">4. Analyzing logs &amp; calculating scores</span>';
-                        }, 3800);
-                    }
+                    openScanModal(form.getAttribute('data-server-name') || '', 'Queuing the scan...');
                 });
             });
+
+            @if(session('scan_watch'))
+                watchScan(@json(session('scan_watch')['url']), @json(session('scan_watch')['name']));
+            @endif
 
             // Global Progress Indicator for Test SSH forms
             document.querySelectorAll('form[action*="/test-connection"]').forEach(function(form) {

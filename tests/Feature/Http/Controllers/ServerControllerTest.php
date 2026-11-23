@@ -156,6 +156,42 @@ class ServerControllerTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'server.scan_requested', 'server_id' => $server->id, 'user_id' => $operator->id]);
     }
 
+    public function test_progress_dialog_reopens_after_the_scan_redirect_on_any_page(): void
+    {
+        Queue::fake([ScanServer::class]);
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['name' => 'web-01']);
+
+        $this->actingAs($operator)->from(route('servers.index'))->post(route('servers.scan', $server))
+            ->assertRedirect(route('servers.index'))
+            ->assertSessionHas('scan_watch', ['url' => route('servers.scan-status', $server), 'name' => 'web-01']);
+
+        $this->get(route('servers.index'))
+            ->assertOk()
+            ->assertSee('watchScan('.json_encode(route('servers.scan-status', $server)).', "web-01")', false);
+    }
+
+    public function test_server_page_keeps_following_a_running_scan_after_refresh(): void
+    {
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now(), 'scan_step' => 'config']);
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('watchScan('.json_encode(route('servers.scan-status', $server)), false)
+            ->assertSee('Auditing full web server configuration &amp; TLS certificates', false);
+        $this->getJson(route('servers.scan-status', $server))
+            ->assertJson(['in_progress' => true, 'scan_state' => 'running', 'scan_step' => 'config']);
+    }
+
+    public function test_idle_server_page_does_not_follow_a_scan(): void
+    {
+        $server = Server::factory()->create();
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertDontSee('watchScan("', false);
+    }
+
     public function test_scan_is_not_queued_twice_while_one_is_in_progress(): void
     {
         Queue::fake([ScanServer::class]);
