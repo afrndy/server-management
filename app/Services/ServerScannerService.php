@@ -75,7 +75,13 @@ class ServerScannerService
             $raw['firewalld_status'] = $this->sshService->executePrivileged('which firewall-cmd >/dev/null 2>&1 && firewall-cmd --state 2>&1 || echo "not_installed"');
             $raw['fail2ban_status'] = $this->sshService->execute('systemctl is-active fail2ban 2>/dev/null || echo "inactive"');
             $raw['open_ports'] = $this->sshService->executePrivileged('ss -tulpn 2>/dev/null | head -n 25 || netstat -tulpn 2>/dev/null | head -n 25');
-            $raw['security_updates'] = $this->sshService->execute('apt-get -s upgrade 2>/dev/null | grep -i "security" | wc -l || echo "0"');
+            // Debian/Ubuntu: count "Inst" lines from a security pocket. RHEL family: dnf/yum updateinfo (needs root for metadata).
+            $raw['security_updates'] = $this->sshService->executePrivileged(
+                'if command -v apt-get >/dev/null 2>&1; then apt-get -s upgrade 2>/dev/null | grep -i "^Inst.*security" | wc -l; '
+                .'elif command -v dnf >/dev/null 2>&1; then dnf -q updateinfo list --security 2>/dev/null | grep -c .; '
+                .'elif command -v yum >/dev/null 2>&1; then yum -q updateinfo list security 2>/dev/null | grep -c .; '
+                .'else echo 0; fi'
+            );
 
             // Process parsed structures
             $parsedSystem = $this->parseSystem($raw);
@@ -161,12 +167,35 @@ class ServerScannerService
         }
     }
 
+    /**
+     * Map /etc/os-release to the family that decides package manager, paths and service names.
+     *
+     * @return 'debian'|'rhel'|'other'
+     */
+    public static function detectOsFamily(string $osRelease): string
+    {
+        $ids = '';
+        if (preg_match('/^ID="?([^"\n]+)"?/m', $osRelease, $m)) {
+            $ids .= ' '.strtolower($m[1]);
+        }
+        if (preg_match('/^ID_LIKE="?([^"\n]+)"?/m', $osRelease, $m)) {
+            $ids .= ' '.strtolower($m[1]);
+        }
+
+        return match (true) {
+            (bool) preg_match('/\b(debian|ubuntu)\b/', $ids) => 'debian',
+            (bool) preg_match('/\b(rhel|fedora|centos|rocky|almalinux|ol)\b/', $ids) => 'rhel',
+            default => 'other',
+        };
+    }
+
     protected function parseSystem(array $raw): array
     {
         $osName = 'Linux';
         if (preg_match('/PRETTY_NAME="([^"]+)"/', $raw['os_release'] ?? '', $m)) {
             $osName = $m[1];
         }
+        $osFamily = self::detectOsFamily($raw['os_release'] ?? '');
 
         $cpuModel = 'Unknown CPU';
         if (preg_match('/Model name:\s*(.+)/', $raw['cpu_info'] ?? '', $m)) {
@@ -227,6 +256,7 @@ class ServerScannerService
 
         return [
             'os_name' => $osName,
+            'os_family' => $osFamily,
             'cpu_model' => $cpuModel,
             'cpu_cores' => $cpuCores,
             'ram_total_mb' => $ramTotal,

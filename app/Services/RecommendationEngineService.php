@@ -23,6 +23,10 @@ class RecommendationEngineService
         $php = $scan->php_config ?? [];
         $ssh = $scan->ssh_config ?? [];
         $sec = $scan->security_config ?? [];
+        // Scans made before OS detection existed were all treated as Debian/Ubuntu.
+        $isRhel = ($sys['os_family'] ?? 'debian') === 'rhel';
+        $phpIni = $isRhel ? '/etc/php.ini' : '/etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini';
+        $phpFpmRestart = $isRhel ? 'systemctl restart php-fpm' : 'systemctl restart php*-fpm';
 
         // 1. RAM & Swap Recommendations
         if (! empty($sys['ram_total_mb'])) {
@@ -129,7 +133,9 @@ class RecommendationEngineService
                     'current_value' => 'mpm_prefork',
                     'recommended_value' => 'mpm_event + PHP-FPM',
                     'impact' => 'Reduces memory usage by up to 60% and handles 5x more concurrent requests.',
-                    'fix_command' => 'a2dismod mpm_prefork && a2enmod mpm_event proxy_fcgi setenvif && systemctl restart apache2',
+                    'fix_command' => $isRhel
+                        ? "sed -i -e 's/^LoadModule mpm_prefork_module/#LoadModule mpm_prefork_module/' -e 's/^#\\s*LoadModule mpm_event_module/LoadModule mpm_event_module/' /etc/httpd/conf.modules.d/00-mpm.conf && httpd -t && systemctl restart httpd"
+                        : 'a2dismod mpm_prefork && a2enmod mpm_event proxy_fcgi setenvif && systemctl restart apache2',
                 ];
             }
 
@@ -143,7 +149,9 @@ class RecommendationEngineService
                     'current_value' => 'mod_deflate Disabled',
                     'recommended_value' => 'mod_deflate Enabled',
                     'impact' => 'Reduces HTML, CSS, and JS transfer sizes by up to 70%.',
-                    'fix_command' => 'a2enmod deflate && systemctl restart apache2',
+                    'fix_command' => $isRhel
+                        ? "sed -i 's/^#\\s*LoadModule deflate_module/LoadModule deflate_module/' /etc/httpd/conf.modules.d/00-base.conf && httpd -t && systemctl restart httpd"
+                        : 'a2enmod deflate && systemctl restart apache2',
                 ];
             }
         }
@@ -159,7 +167,9 @@ class RecommendationEngineService
                     'current_value' => 'opcache.enable = 0 / Off',
                     'recommended_value' => 'opcache.enable = 1, opcache.memory_consumption = 128',
                     'impact' => 'Improves application response speed by up to 300% (3x faster) and drastically cuts CPU load.',
-                    'fix_command' => "sed -i 's/;opcache.enable=1/opcache.enable=1/' /etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini 2>/dev/null; sed -i 's/opcache.enable=0/opcache.enable=1/' /etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini 2>/dev/null; systemctl restart php*-fpm 2>/dev/null",
+                    'fix_command' => $isRhel
+                        ? "(rpm -q php-opcache >/dev/null 2>&1 || dnf install -y php-opcache) && sed -i 's/^;\\?opcache.enable=.*/opcache.enable=1/' /etc/php.d/10-opcache.ini && {$phpFpmRestart}"
+                        : "sed -i 's/;opcache.enable=1/opcache.enable=1/' {$phpIni} 2>/dev/null; sed -i 's/opcache.enable=0/opcache.enable=1/' {$phpIni} 2>/dev/null; {$phpFpmRestart} 2>/dev/null",
                 ];
             }
 
@@ -173,7 +183,7 @@ class RecommendationEngineService
                     'current_value' => "memory_limit = {$memLimit}",
                     'recommended_value' => 'memory_limit = 256M',
                     'impact' => 'Prevents crashes during batch processing, image uploads, and heavy queries.',
-                    'fix_command' => "sed -i 's/memory_limit = 128M/memory_limit = 256M/' /etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini 2>/dev/null && systemctl restart php*-fpm 2>/dev/null",
+                    'fix_command' => "sed -i 's/^memory_limit = .*/memory_limit = 256M/' {$phpIni} 2>/dev/null && {$phpFpmRestart} 2>/dev/null",
                 ];
             }
         }
@@ -201,7 +211,9 @@ class RecommendationEngineService
                 'current_value' => 'Port 22',
                 'recommended_value' => 'Port 2222 or custom port above 1024',
                 'impact' => 'Cuts 90%+ of automated brute-force attack noise in auth logs.',
-                'fix_command' => "# Ensure firewall permits the new port first!\n# ufw allow 2222/tcp\n# sed -i 's/^[#[:space:]]*Port 22/Port 2222/' /etc/ssh/sshd_config && systemctl restart ssh",
+                'fix_command' => $isRhel
+                    ? "# Ensure firewall AND SELinux permit the new port first!\n# firewall-cmd --permanent --add-port=2222/tcp && firewall-cmd --reload\n# semanage port -a -t ssh_port_t -p tcp 2222\n# sed -i 's/^[#[:space:]]*Port 22/Port 2222/' /etc/ssh/sshd_config && systemctl restart sshd"
+                    : "# Ensure firewall permits the new port first!\n# ufw allow 2222/tcp\n# sed -i 's/^[#[:space:]]*Port 22/Port 2222/' /etc/ssh/sshd_config && systemctl restart ssh",
             ];
         }
 
@@ -213,9 +225,11 @@ class RecommendationEngineService
                 'title' => 'Enable Firewall (UFW / Firewalld)',
                 'description' => 'No active firewall was detected! All open ports on this server are directly exposed to the public internet.',
                 'current_value' => 'Firewall Inactive',
-                'recommended_value' => 'UFW Active (Allow only SSH, HTTP 80, HTTPS 443)',
+                'recommended_value' => ($isRhel ? 'firewalld' : 'UFW').' Active (Allow only SSH, HTTP 80, HTTPS 443)',
                 'impact' => 'Shields internal databases (3306, 5432, 6379) from unauthorized internet access.',
-                'fix_command' => 'ufw default deny incoming && ufw default allow outgoing && ufw allow '.($ssh['port'] ?? 22).'/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable',
+                'fix_command' => $isRhel
+                    ? '(rpm -q firewalld >/dev/null 2>&1 || dnf install -y firewalld) && systemctl enable --now firewalld && firewall-cmd --permanent --add-port='.($ssh['port'] ?? 22).'/tcp && firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload'
+                    : 'ufw default deny incoming && ufw default allow outgoing && ufw allow '.($ssh['port'] ?? 22).'/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable',
             ];
         }
 
@@ -228,7 +242,10 @@ class RecommendationEngineService
                 'current_value' => 'Fail2ban Inactive',
                 'recommended_value' => 'Fail2ban Active (Banning brute-force attackers)',
                 'impact' => 'Automatically bans malicious IPs for hours after 3-5 failed login attempts.',
-                'fix_command' => 'apt-get update && apt-get install -y fail2ban && systemctl enable --now fail2ban',
+                // fail2ban lives in EPEL on the RHEL family.
+                'fix_command' => $isRhel
+                    ? 'dnf install -y epel-release && dnf install -y fail2ban && systemctl enable --now fail2ban'
+                    : 'apt-get update && apt-get install -y fail2ban && systemctl enable --now fail2ban',
             ];
         }
 
@@ -246,7 +263,7 @@ class RecommendationEngineService
                         'current_value' => $summary['bad_gateway_errors'].' 502 Incidents logged',
                         'recommended_value' => '0 502 Incidents (Optimize PHP-FPM pool)',
                         'impact' => 'Eliminates visitor checkout failures and reduces bounce rates.',
-                        'fix_command' => "sed -i 's/^pm.max_children = .*/pm.max_children = 50/' /etc/php/*/fpm/pool.d/www.conf 2>/dev/null && systemctl restart php*-fpm 2>/dev/null",
+                        'fix_command' => "sed -i 's/^pm.max_children = .*/pm.max_children = 50/' ".($isRhel ? '/etc/php-fpm.d/www.conf' : '/etc/php/*/fpm/pool.d/www.conf')." 2>/dev/null && {$phpFpmRestart} 2>/dev/null",
                     ];
                 }
             }

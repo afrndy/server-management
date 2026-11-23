@@ -13,12 +13,12 @@ class RecommendationEngineServiceTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    protected function scanWith(Server $server, bool $firewallActive, int $ramUsedMb = 1000): ServerScan
+    protected function scanWith(Server $server, bool $firewallActive, int $ramUsedMb = 1000, string $osFamily = 'debian'): ServerScan
     {
         return ServerScan::create([
             'server_id' => $server->id,
             'scanned_at' => now(),
-            'system_config' => ['ram_total_mb' => 8000, 'ram_used_mb' => $ramUsedMb, 'swap_total_mb' => 2048],
+            'system_config' => ['ram_total_mb' => 8000, 'ram_used_mb' => $ramUsedMb, 'swap_total_mb' => 2048, 'os_family' => $osFamily],
             'nginx_config' => ['installed' => false],
             'apache_config' => ['installed' => false],
             'php_config' => ['installed' => false],
@@ -44,6 +44,27 @@ class RecommendationEngineServiceTest extends TestCase
 
         $this->assertTrue($this->firewallRecommendation($server)->is_resolved);
         $this->assertSame(1, ServerRecommendation::where('server_id', $server->id)->count());
+    }
+
+    public function test_rhel_server_gets_firewalld_fix_instead_of_ufw(): void
+    {
+        $server = Server::factory()->create();
+
+        app(RecommendationEngineService::class)->generate($server, $this->scanWith($server, firewallActive: false, osFamily: 'rhel'));
+
+        $fix = $this->firewallRecommendation($server)->fix_command;
+        $this->assertStringContainsString('systemctl enable --now firewalld', $fix);
+        $this->assertStringContainsString('--add-port=2222/tcp', $fix);
+        $this->assertStringNotContainsString('ufw', $fix);
+    }
+
+    public function test_debian_server_gets_ufw_fix(): void
+    {
+        $server = Server::factory()->create();
+
+        app(RecommendationEngineService::class)->generate($server, $this->scanWith($server, firewallActive: false, osFamily: 'debian'));
+
+        $this->assertStringContainsString('ufw --force enable', $this->firewallRecommendation($server)->fix_command);
     }
 
     public function test_finding_is_removed_once_the_issue_is_fixed(): void
