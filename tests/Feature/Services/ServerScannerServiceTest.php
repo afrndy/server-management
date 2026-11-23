@@ -180,8 +180,26 @@ class ServerScannerServiceTest extends TestCase
         $this->assertContains('Hide the PHP Version (expose_php = Off)', $titles);
     }
 
+    public function test_databases_are_not_scanned_when_database_scanning_is_off(): void
+    {
+        config(['monitoring.scan_databases' => false]);
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            '@@listen' => "@@mysql mysqld  Ver 8.0.36 for Linux\n@@mysql_active\nactive\n@@mysql_variables\nERROR 1045 (28000): Access denied\n",
+            '/var/log/postgresql/' => 'FATAL:  sorry, too many clients already',
+        ]);
+        $server = Server::factory()->create();
+
+        $scan = app(ServerScannerService::class)->scan($server)->fresh();
+
+        $this->assertSame([], $scan->database_config);
+        $this->assertNotContains('MySQL/MariaDB settings', $scan->incomplete_checks);
+        $this->assertFalse(ServerLog::where('server_id', $server->id)->where('log_type', 'postgresql')->exists());
+        $this->assertFalse(ServerRecommendation::where('server_id', $server->id)->where('category', 'database')->exists());
+    }
+
     public function test_scan_audits_databases_and_never_stores_the_redis_password(): void
     {
+        config(['monitoring.scan_databases' => true]);
         $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
             '@@listen' => implode("\n", [
                 '@@listen', '0.0.0.0:6379',
@@ -206,6 +224,7 @@ class ServerScannerServiceTest extends TestCase
 
     public function test_scan_without_root_flags_unreadable_database_settings(): void
     {
+        config(['monitoring.scan_databases' => true]);
         $this->fakeRemoteServer(hasRoot: false, extraOutputs: [
             '@@listen' => "@@mysql mysqld  Ver 8.0.36 for Linux\n@@mysql_active\nactive\n@@mysql_variables\nERROR 1045 (28000): Access denied\n@@mysql_anonymous\nERROR 1045 (28000): Access denied\n",
         ]);
@@ -233,6 +252,7 @@ class ServerScannerServiceTest extends TestCase
 
     public function test_database_log_lines_are_not_stored_raw_and_other_logs_are_redacted(): void
     {
+        config(['monitoring.scan_databases' => true]);
         $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
             '/var/log/postgresql/' => "ERROR:  role \"app\" already exists\nSTATEMENT:  CREATE ROLE app LOGIN PASSWORD 'S3cret!'",
             '/var/log/php*-fpm.log' => '[23-Nov-2026 10:00:00] WARNING: child said: mysql://app:x@db password=Hunter2 failed',

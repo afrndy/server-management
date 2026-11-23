@@ -20,6 +20,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Database Scanning
+    |--------------------------------------------------------------------------
+    |
+    | When off, scans skip MySQL/MariaDB, PostgreSQL and Redis entirely: no
+    | settings are read, no database checks run and database logs are not read.
+    |
+    */
+
+    'scan_databases' => (bool) env('SCAN_DATABASES', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Scan History Retention
     |--------------------------------------------------------------------------
     |

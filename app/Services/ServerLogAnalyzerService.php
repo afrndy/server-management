@@ -13,7 +13,14 @@ class ServerLogAnalyzerService
      *
      * @var array<int, string>
      */
-    public const NO_RAW_TAIL = ['mysql', 'postgresql', 'redis'];
+    public const NO_RAW_TAIL = self::DATABASE_LOG_TYPES;
+
+    /**
+     * Logs that are only read when database scanning is on (monitoring.scan_databases).
+     *
+     * @var array<int, string>
+     */
+    public const DATABASE_LOG_TYPES = ['mysql', 'postgresql', 'redis'];
 
     public const NO_RAW_TAIL_NOTE = '(Raw lines of database logs are not stored, because logged SQL statements can contain passwords. The findings above are based on the full log.)';
 
@@ -27,7 +34,9 @@ class ServerLogAnalyzerService
      */
     public function analyzeLogs(Server $server, SshService $ssh): array
     {
-        $sources = $this->sources();
+        $sources = config('monitoring.scan_databases')
+            ? $this->sources()
+            : array_filter($this->sources(), fn (array $source): bool => ! in_array($source['log_type'], self::DATABASE_LOG_TYPES, true));
 
         $logEntries = [];
         $unreadable = [];

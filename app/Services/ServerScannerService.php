@@ -75,7 +75,10 @@ class ServerScannerService
             $phpRuntime = $this->sshService->executePrivileged(PhpRuntimeParser::command());
 
             // 4b. Databases: MySQL/MariaDB, PostgreSQL, Redis. Not stored raw, the Redis password line is masked on the server.
-            $databaseRuntime = $this->sshService->executePrivileged(DatabaseParser::command());
+            // Skipped when database scanning is turned off (monitoring.scan_databases).
+            $databaseRuntime = config('monitoring.scan_databases')
+                ? $this->sshService->executePrivileged(DatabaseParser::command())
+                : null;
 
             // 4c. OS hardening facts (CIS): kernel settings, account files, risky services. Only names, modes and yes/no values are kept.
             $hardeningRuntime = $this->sshService->executePrivileged(HardeningParser::command());
@@ -107,7 +110,7 @@ class ServerScannerService
             $parsedNginx = $this->parseNginx($raw);
             $parsedApache = $this->parseApache($raw);
             $parsedPhp = $this->phpParser->parse($phpRuntime);
-            $parsedDatabase = $this->databaseParser->parse($databaseRuntime);
+            $parsedDatabase = $databaseRuntime === null ? [] : $this->databaseParser->parse($databaseRuntime);
             $parsedHardening = $this->hardeningParser->parse($hardeningRuntime);
             $parsedSsh = $this->parseSsh($raw, (int) $server->ssh_port);
             $parsedSecurity = $this->parseSecurity($raw);
