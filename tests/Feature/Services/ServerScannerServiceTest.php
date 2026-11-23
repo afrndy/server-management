@@ -41,7 +41,7 @@ class ServerScannerServiceTest extends TestCase
                 str_starts_with($command, 'df -kP') => "Filesystem     1024-blocks   Used Available Capacity Mounted on\n/dev/sda1         52428800 524288  51904512       1% /",
                 str_contains($command, 'ufw status') => "ERROR: You need to be root to run this script\nnot_installed",
                 str_contains($command, 'PermitRootLogin') => 'grep: /etc/ssh/sshd_config.d/50-cloud-init.conf: Permission denied',
-                str_contains($command, '/var/log/nginx/access.log') => '203.0.113.7 - - [23/Nov/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 512',
+                str_contains($command, '/var/log/nginx/*access*.log') => '203.0.113.7 - - [23/Nov/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 512',
                 str_contains($command, '/var/log/auth.log') => "tail: cannot open '/var/log/auth.log' for reading: Permission denied\nnot_found",
                 str_contains($command, 'not_found') => 'not_found',
                 default => '',
@@ -215,6 +215,37 @@ class ServerScannerServiceTest extends TestCase
 
         $this->assertContains('MySQL/MariaDB settings', $scan->incomplete_checks);
         $this->assertNull($scan->database_config['mysql']['variables']);
+    }
+
+    public function test_scan_reads_php_fpm_log_and_recommends_a_fix_for_its_issues(): void
+    {
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            '/var/log/php*-fpm.log' => '[23-Nov-2026 10:00:00] WARNING: [pool www] server reached pm.max_children setting (5), consider raising it',
+        ]);
+        $server = Server::factory()->create();
+
+        app(ServerScannerService::class)->scan($server);
+
+        $this->assertTrue(ServerLog::where('server_id', $server->id)->where('log_type', 'php_fpm')->exists());
+        $titles = ServerRecommendation::where('server_id', $server->id)->where('category', 'log_issue')->pluck('title')->all();
+        $this->assertContains('Log Alert: PHP-FPM Out of Workers (1x)', $titles);
+    }
+
+    public function test_database_log_lines_are_not_stored_raw_and_other_logs_are_redacted(): void
+    {
+        $this->fakeRemoteServer(hasRoot: true, extraOutputs: [
+            '/var/log/postgresql/' => "ERROR:  role \"app\" already exists\nSTATEMENT:  CREATE ROLE app LOGIN PASSWORD 'S3cret!'",
+            '/var/log/php*-fpm.log' => '[23-Nov-2026 10:00:00] WARNING: child said: mysql://app:x@db password=Hunter2 failed',
+        ]);
+        $server = Server::factory()->create();
+
+        app(ServerScannerService::class)->scan($server);
+
+        $postgres = ServerLog::where('server_id', $server->id)->where('log_type', 'postgresql')->firstOrFail();
+        $this->assertStringNotContainsString('S3cret', $postgres->raw_tail);
+        $fpm = ServerLog::where('server_id', $server->id)->where('log_type', 'php_fpm')->firstOrFail();
+        $this->assertStringNotContainsString('Hunter2', $fpm->raw_tail);
+        $this->assertStringContainsString('password=<redacted>', $fpm->raw_tail);
     }
 
     public function test_scan_stores_hardening_facts_and_recommends_fixes(): void

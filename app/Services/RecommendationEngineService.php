@@ -184,9 +184,213 @@ class RecommendationEngineService
                     ];
                 }
             }
+
+            foreach ($log->parsed_issues ?? [] as $issue) {
+                $rule = self::logIssueRule((string) ($issue['type'] ?? ''), $isRhel);
+                if ($rule !== null) {
+                    $recommendations[] = $this->logIssueRecommendation($issue, $rule);
+                }
+            }
         }
 
         return $this->syncRecommendations($server, $recommendations);
+    }
+
+    /**
+     * Recommendation for one issue found by the log analyzer.
+     *
+     * @param  array<string, mixed>  $issue
+     * @param  array{title: string, recommended: string, impact: string, fix: string}  $rule
+     * @return array<string, string>
+     */
+    protected function logIssueRecommendation(array $issue, array $rule): array
+    {
+        $count = max(1, (int) ($issue['count'] ?? 1));
+
+        return [
+            'category' => 'log_issue',
+            'severity' => ($issue['level'] ?? 'warning') === 'critical' ? 'critical' : 'warning',
+            'title' => "{$rule['title']} ({$count}x)",
+            'description' => (string) ($issue['message'] ?? $rule['title']),
+            'current_value' => "{$count} incident".($count === 1 ? '' : 's').' in the recent log lines',
+            'recommended_value' => $rule['recommended'],
+            'impact' => $rule['impact'],
+            'fix_command' => $rule['fix'],
+        ];
+    }
+
+    /**
+     * What to recommend for each log issue type. Most fixes are inspection commands, because the
+     * right change depends on the cause the operator finds in the log.
+     *
+     * @return array{title: string, recommended: string, impact: string, fix: string}|null
+     */
+    public static function logIssueRule(string $type, bool $isRhel): ?array
+    {
+        $fpmPools = $isRhel ? '/etc/php-fpm.d/' : '/etc/php/*/fpm/pool.d/';
+        $phpLogs = '/var/log/php*-fpm.log /var/log/php-fpm/*.log';
+        $apacheErrors = '/var/log/apache2/*error*.log /var/log/httpd/*error*log';
+        $authLogs = '/var/log/auth.log /var/log/secure';
+
+        return match ($type) {
+            'apache_max_workers' => [
+                'title' => 'Log Alert: Apache Ran Out of Workers',
+                'recommended' => 'MaxRequestWorkers sized to RAM, no worker exhaustion',
+                'impact' => 'Stops visitors from waiting while every Apache worker is busy.',
+                'fix' => "apachectl -V | grep -i mpm; grep -rn 'MaxRequestWorkers' /etc/apache2 /etc/httpd 2>/dev/null\n# Raise MaxRequestWorkers only if RAM allows; first find out why requests are slow.",
+            ],
+            'apache_segfault' => [
+                'title' => 'Log Alert: Apache Processes Crashing',
+                'recommended' => '0 crashes',
+                'impact' => 'Avoids dropped requests and restarts of Apache children.',
+                'fix' => "grep -h 'exit signal' {$apacheErrors} 2>/dev/null | tail -n 5; apachectl -M 2>/dev/null",
+            ],
+            'proxy_backend_down' => [
+                'title' => 'Log Alert: Apache Cannot Reach Its Backend',
+                'recommended' => 'Backend service running and listening',
+                'impact' => 'Visitors get 502/503 errors while the backend is down.',
+                'fix' => 'systemctl --failed --no-pager; ss -tlnp | head -n 25',
+            ],
+            'php_fatal_errors' => [
+                'title' => 'Log Alert: PHP Fatal Errors',
+                'recommended' => '0 fatal errors',
+                'impact' => 'Fixes pages that crash for visitors.',
+                'fix' => "grep -h 'PHP Fatal error' {$phpLogs} {$apacheErrors} 2>/dev/null | tail -n 10",
+            ],
+            'php_fpm_max_children' => [
+                'title' => 'Log Alert: PHP-FPM Out of Workers',
+                'recommended' => 'pm.max_children sized to RAM (see the PHP-FPM pool sizing recommendation)',
+                'impact' => 'Removes 502/504 errors caused by a full PHP worker pool.',
+                'fix' => "grep -rn '^pm.max_children' {$fpmPools} 2>/dev/null\n# Size it from free RAM divided by the average worker memory, then restart PHP-FPM.",
+            ],
+            'php_fpm_crashes' => [
+                'title' => 'Log Alert: PHP-FPM Workers Crashing',
+                'recommended' => '0 crashed workers',
+                'impact' => 'Stops random failed requests when a worker dies.',
+                'fix' => "grep -h 'exited on signal' {$phpLogs} 2>/dev/null | tail -n 10; php -m | head -n 60",
+            ],
+            'php_fpm_timeouts' => [
+                'title' => 'Log Alert: PHP Scripts Timing Out',
+                'recommended' => '0 timeouts (fix the slow queries or calls)',
+                'impact' => 'Frees workers that slow scripts keep busy.',
+                'fix' => "grep -h -E 'timed out|terminated by timeout' {$phpLogs} 2>/dev/null | tail -n 10",
+            ],
+            'mysql_too_many_connections' => [
+                'title' => 'Log Alert: Database Connection Limit Reached',
+                'recommended' => 'max_connections above peak use, or fewer idle connections',
+                'impact' => 'Stops connection errors during traffic peaks.',
+                'fix' => "mysql -e \"SHOW VARIABLES LIKE 'max_connections'; SHOW STATUS LIKE 'Max_used_connections'; SHOW FULL PROCESSLIST;\"",
+            ],
+            'mysql_crash' => [
+                'title' => 'Log Alert: Database Crashed or Restarted',
+                'recommended' => 'No unclean shutdowns',
+                'impact' => 'Prevents data loss and downtime from repeated crashes.',
+                'fix' => "tail -n 80 /var/log/mysql/error.log /var/log/mariadb/mariadb.log 2>/dev/null; dmesg -T | grep -i -E 'oom|mysql|mariadb' | tail -n 10",
+            ],
+            'postgresql_too_many_clients' => [
+                'title' => 'Log Alert: PostgreSQL Connection Limit Reached',
+                'recommended' => 'A connection pooler (PgBouncer) or fewer idle connections',
+                'impact' => 'Stops connection errors during traffic peaks.',
+                'fix' => "runuser -u postgres -- psql -c 'SHOW max_connections;' -c 'SELECT state, count(*) FROM pg_stat_activity GROUP BY state;'",
+            ],
+            'postgresql_panic' => [
+                'title' => 'Log Alert: PostgreSQL Aborted (PANIC)',
+                'recommended' => 'No PANIC entries',
+                'impact' => 'Prevents downtime and possible data loss.',
+                'fix' => 'tail -n 100 /var/log/postgresql/postgresql-*.log /var/lib/pgsql/data/log/*.log 2>/dev/null',
+            ],
+            'db_out_of_memory' => [
+                'title' => 'Log Alert: Database Ran Out of Memory',
+                'recommended' => 'Buffers sized to leave free RAM, swap present',
+                'impact' => 'Stops failed queries and killed database processes.',
+                'fix' => "free -m; dmesg -T | grep -i 'out of memory' | tail -n 10",
+            ],
+            'db_disk_full' => [
+                'title' => 'Log Alert: Database Disk Is Full',
+                'recommended' => 'Free disk space above 20%',
+                'impact' => 'Writes fail and the database can stop until space is freed.',
+                'fix' => 'df -h; du -xh /var --max-depth=2 2>/dev/null | sort -rh | head -n 15',
+            ],
+            'db_auth_failures' => [
+                'title' => 'Log Alert: Many Failed Database Logins',
+                'recommended' => 'Database reachable only from trusted addresses',
+                'impact' => 'Blocks password guessing against the database.',
+                'fix' => "ss -tn state established '( sport = :3306 or sport = :5432 )' | head -n 25",
+            ],
+            'redis_misconf' => [
+                'title' => 'Log Alert: Redis Cannot Save to Disk',
+                'recommended' => 'Writable data directory with free space',
+                'impact' => 'Redis refuses all writes while saving fails.',
+                'fix' => "grep -E '^dir ' /etc/redis/redis.conf /etc/redis.conf 2>/dev/null; df -h",
+            ],
+            'redis_oom' => [
+                'title' => 'Log Alert: Redis Memory Limit Reached',
+                'recommended' => 'Higher maxmemory or an eviction policy such as allkeys-lru for caches',
+                'impact' => 'Applications stop failing on Redis writes.',
+                'fix' => "grep -E '^(maxmemory|maxmemory-policy)' /etc/redis/redis.conf /etc/redis.conf 2>/dev/null",
+            ],
+            'redis_fork_failed' => [
+                'title' => 'Log Alert: Redis Background Save Can Fail',
+                'recommended' => 'vm.overcommit_memory = 1',
+                'impact' => 'Lets Redis save its data under memory pressure.',
+                'fix' => "sysctl vm.overcommit_memory=1 && echo 'vm.overcommit_memory = 1' > /etc/sysctl.d/99-redis.conf",
+            ],
+            'redis_attack' => [
+                'title' => 'Log Alert: Redis Is Being Attacked',
+                'recommended' => 'Redis bound to 127.0.0.1 with a password',
+                'impact' => 'Closes the port attackers are probing.',
+                'fix' => 'ss -tlnp | grep 6379',
+            ],
+            'root_password_login' => [
+                'title' => 'Log Alert: Root Logged In With a Password',
+                'recommended' => 'PermitRootLogin no (or prohibit-password) and key-only login',
+                'impact' => 'Removes the easiest way to take over the server.',
+                'fix' => "grep -h 'Accepted password for root' {$authLogs} 2>/dev/null | tail -n 5",
+            ],
+            'login_after_failures' => [
+                'title' => 'Log Alert: Login Succeeded After Many Failures',
+                'recommended' => 'Verify the account, change its password, review its activity',
+                'impact' => 'Catches a guessed password before it is used further.',
+                'fix' => "last -i -n 20; grep -h 'Accepted' {$authLogs} 2>/dev/null | tail -n 10",
+            ],
+            'sudo_failures' => [
+                'title' => 'Log Alert: Repeated Failed sudo Attempts',
+                'recommended' => 'No failed sudo authentications',
+                'impact' => 'Shows an account trying to reach root.',
+                'fix' => "grep -h 'sudo:' {$authLogs} 2>/dev/null | grep -iE 'authentication failure|incorrect password' | tail -n 10",
+            ],
+            'web_login_flood' => [
+                'title' => 'Log Alert: Password Guessing Against Web Logins',
+                'recommended' => 'Rate limiting or Fail2ban on login pages, xmlrpc.php blocked',
+                'impact' => 'Stops bots from guessing application passwords.',
+                'fix' => "grep -h -E 'POST /(wp-login|xmlrpc)' /var/log/nginx/*access*.log /var/log/apache2/*access*.log /var/log/httpd/*access*log 2>/dev/null | awk '{print \$1}' | sort | uniq -c | sort -rn | head -n 10",
+            ],
+            'filesystem_readonly' => [
+                'title' => 'Log Alert: Filesystem Went Read-Only',
+                'recommended' => 'Healthy disk, filesystem mounted read-write',
+                'impact' => 'The server cannot write data until fixed: back up and check the disk now.',
+                'fix' => "dmesg -T | grep -i -E 'read-only|I/O error|EXT4-fs error|XFS' | tail -n 20; mount | grep ' ro,'",
+            ],
+            'kernel_hung_task' => [
+                'title' => 'Log Alert: Kernel Reports Blocked Tasks',
+                'recommended' => 'No tasks blocked longer than two minutes',
+                'impact' => 'Finds failing disks and stuck mounts before they freeze the server.',
+                'fix' => "dmesg -T | grep -i 'blocked for more than' | tail -n 10; vmstat 1 3",
+            ],
+            'app_segfault' => [
+                'title' => 'Log Alert: Programs Crashing With Segfault',
+                'recommended' => '0 segfaults',
+                'impact' => 'Finds a broken extension, package or RAM fault.',
+                'fix' => "dmesg -T | grep -i 'segfault' | tail -n 10",
+            ],
+            'service_failures' => [
+                'title' => 'Log Alert: Services Failed',
+                'recommended' => 'No failed systemd units',
+                'impact' => 'Brings back services that stopped working.',
+                'fix' => 'systemctl --failed --no-pager',
+            ],
+            default => null,
+        };
     }
 
     /**
