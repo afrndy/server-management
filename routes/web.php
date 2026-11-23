@@ -5,6 +5,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\RecommendationController;
+use App\Http\Controllers\ScanActivityController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerScoreController;
 use App\Http\Controllers\TwoFactorChallengeController;
@@ -37,6 +38,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::resource('servers', ServerController::class)->only(['index', 'show']);
     Route::get('servers/{server}/scan-status', [ServerController::class, 'scanStatus'])->name('servers.scan-status');
+    Route::get('scan-activity', [ScanActivityController::class, 'index'])->name('scan-activity.index');
+    Route::get('scan-activity/feed', [ScanActivityController::class, 'feed'])->name('scan-activity.feed');
     Route::get('scoring', [ServerScoreController::class, 'index'])->name('scoring.index');
     Route::get('scoring/{server}', [ServerScoreController::class, 'show'])->name('scoring.show');
     Route::get('recommendations', [RecommendationController::class, 'index'])->name('recommendations.index');

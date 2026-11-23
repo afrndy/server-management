@@ -53,10 +53,11 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
 
     public function handle(ServerScannerService $scanner, AuditLogger $audit, AlertNotifier $alerts): void
     {
-        $this->server->markScanState('running');
         $actor = $this->requestedByUserId ? User::find($this->requestedByUserId) : null;
+        $this->server->markScanState('running', ['scan_trigger' => $this->trigger, 'scan_requested_by' => $actor?->name]);
         $previousStatus = $this->server->status;
         $startedAt = now()->subSecond();
+        $timer = microtime(true);
 
         try {
             $scan = $scanner->scan($this->server);
@@ -66,6 +67,7 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
                 'performance_score' => $scan->performance_score,
                 'security_score' => $scan->security_score,
                 'root_access' => $scan->privilege_method,
+                'duration_seconds' => (int) round(microtime(true) - $timer),
             ], $actor);
 
             $this->alertNewCriticalIssues($alerts, $startedAt);
@@ -80,7 +82,10 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
                 'No credentials were sent. Verify the server before resetting the trusted key.',
             ], $this->server);
         } catch (Throwable $e) {
-            $audit->log('server.scan_failed', "Scan failed ({$this->trigger}): {$e->getMessage()}", $this->server, ['trigger' => $this->trigger], $actor);
+            $audit->log('server.scan_failed', "Scan failed ({$this->trigger}): {$e->getMessage()}", $this->server, [
+                'trigger' => $this->trigger,
+                'duration_seconds' => (int) round(microtime(true) - $timer),
+            ], $actor);
 
             // Alert on the transition only, so an unreachable server doesn't alert every day.
             if ($previousStatus !== 'error') {

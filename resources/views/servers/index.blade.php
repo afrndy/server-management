@@ -69,6 +69,11 @@
                             @else
                                 <span class="badge bg-light text-muted border">Pending</span>
                             @endif
+                            @if($server->isScanInProgress())
+                                <a href="{{ route('scan-activity.index') }}" class="badge badge-soft-info text-decoration-none">
+                                    <span class="spinner-border spinner-border-sm me-1" style="width: .6rem; height: .6rem;"></span>{{ $server->scan_state === 'queued' ? 'Queued' : 'Scanning' }}
+                                </a>
+                            @endif
                         </div>
                     </div>
                     <div class="card-body">
@@ -136,7 +141,7 @@
                             @can('manage-servers')
                             <form action="{{ route('servers.scan', $server) }}" method="POST" class="d-inline" data-server-name="{{ $server->name }}">
                                 @csrf
-                                <button type="submit" class="btn btn-sm btn-light border" title="Scan Server Now">
+                                <button type="submit" class="btn btn-sm btn-light border" title="Scan Server Now" @disabled($server->isScanInProgress())>
                                     <i class="ri-refresh-line text-success align-middle"></i> Scan
                                 </button>
                             </form>

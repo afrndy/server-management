@@ -419,7 +419,7 @@ class ServerController extends Controller
 
     protected function queueScan(Server $server, string $trigger): void
     {
-        $server->markScanState('queued');
+        $server->markScanState('queued', ['scan_trigger' => $trigger, 'scan_requested_by' => auth()->user()?->name]);
         ScanServer::dispatch($server, auth()->id(), $trigger);
         $this->audit->log('server.scan_requested', "Requested a scan ({$trigger})", $server, ['trigger' => $trigger]);
     }

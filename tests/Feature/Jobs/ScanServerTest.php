@@ -38,7 +38,7 @@ class ScanServerTest extends TestCase
         $log = AuditLog::sole();
         $this->assertSame('server.scan_completed', $log->action);
         $this->assertSame('Budi', $log->user_name);
-        $this->assertSame(['trigger' => 'manual', 'performance_score' => 90, 'security_score' => 70, 'root_access' => 'sudo'], $log->metadata);
+        $this->assertSame(['trigger' => 'manual', 'performance_score' => 90, 'security_score' => 70, 'root_access' => 'sudo', 'duration_seconds' => 0], $log->metadata);
         $this->assertNull($server->fresh()->scan_state);
         $this->assertNull($server->fresh()->scan_step, 'A finished scan must not leave a stage behind.');
     }

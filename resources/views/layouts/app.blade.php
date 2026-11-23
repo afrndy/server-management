@@ -385,6 +385,15 @@
                         <span>Server Fleet</span>
                     </a>
                 </li>
+                <li>
+                    <a href="{{ route('scan-activity.index') }}" class="nav-link-custom {{ request()->routeIs('scan-activity.*') ? 'active' : '' }}">
+                        <i class="ri-radar-line"></i>
+                        <span>Scan Activity</span>
+                        @if(($activeScanCount ?? 0) > 0)
+                            <span class="badge rounded-pill bg-info ms-auto" title="Scans queued or running">{{ $activeScanCount }}</span>
+                        @endif
+                    </a>
+                </li>
 
                 <li class="menu-title">Analysis &amp; Tuning</li>
                 <li>

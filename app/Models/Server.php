@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -15,6 +16,11 @@ class Server extends Model
      * How long a queued scan may wait before the UI warns that no queue worker is running.
      */
     public const QUEUE_WORKER_GRACE_SECONDS = 60;
+
+    /**
+     * A queued/running state older than this is stale (e.g. the worker was killed).
+     */
+    public const SCAN_STALE_AFTER_MINUTES = 30;
 
     /**
      * Stages a running scan reports, in order, with the label shown in the progress dialog.
@@ -48,6 +54,8 @@ class Server extends Model
         'scan_state',
         'scan_state_changed_at',
         'scan_step',
+        'scan_trigger',
+        'scan_requested_by',
         'last_scanned_at',
         'last_error',
         'os_info',
@@ -124,7 +132,18 @@ class Server extends Model
     {
         return in_array($this->scan_state, ['queued', 'running'], true)
             && $this->scan_state_changed_at
-            && $this->scan_state_changed_at->gt(now()->subMinutes(30));
+            && $this->scan_state_changed_at->gt(now()->subMinutes(self::SCAN_STALE_AFTER_MINUTES));
+    }
+
+    /**
+     * Servers with a scan queued or running (stale states excluded, see isScanInProgress()).
+     *
+     * @param  array<int, string>  $states
+     */
+    public function scopeScanInProgress(Builder $query, array $states = ['queued', 'running']): void
+    {
+        $query->whereIn('scan_state', $states)
+            ->where('scan_state_changed_at', '>', now()->subMinutes(self::SCAN_STALE_AFTER_MINUTES));
     }
 
     /**
@@ -137,9 +156,19 @@ class Server extends Model
             && $this->scan_state_changed_at->lt(now()->subSeconds(self::QUEUE_WORKER_GRACE_SECONDS));
     }
 
-    public function markScanState(?string $state): void
+    /**
+     * @param  array{scan_trigger?: string|null, scan_requested_by?: string|null}  $context  who/what started the scan
+     */
+    public function markScanState(?string $state, array $context = []): void
     {
-        $this->forceFill(['scan_state' => $state, 'scan_state_changed_at' => $state ? now() : null, 'scan_step' => null])->saveQuietly();
+        $attributes = ['scan_state' => $state, 'scan_state_changed_at' => $state ? now() : null, 'scan_step' => null];
+
+        // Finished: forget who started it. Queued/running: keep it unless a new value is given.
+        if ($state === null) {
+            $attributes += ['scan_trigger' => null, 'scan_requested_by' => null];
+        }
+
+        $this->forceFill(array_merge($attributes, array_filter($context, fn ($value): bool => $value !== null)))->saveQuietly();
     }
 
     /**

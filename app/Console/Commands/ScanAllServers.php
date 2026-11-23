@@ -27,7 +27,7 @@ class ScanAllServers extends Command
                 return;
             }
 
-            $server->markScanState('queued');
+            $server->markScanState('queued', ['scan_trigger' => 'scheduled']);
             ScanServer::dispatch($server, null, 'scheduled');
             $queued++;
         });
