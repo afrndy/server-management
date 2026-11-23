@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Exceptions\CommandTimedOutException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Models\Server;
+use Carbon\Carbon;
 use Exception;
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Net\SSH2;
@@ -15,6 +17,12 @@ class SshService
      * often missing from a non-root user's non-interactive SSH PATH.
      */
     protected const PATH_PREFIX = 'export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"; ';
+
+    /**
+     * Longest a single remote command may take once logged in. The short connect timeout
+     * must not apply here: dnf/apt metadata or large logs are quiet for well over 10 seconds.
+     */
+    public const COMMAND_TIMEOUT_SECONDS = 120;
 
     protected ?SSH2 $ssh = null;
 
@@ -64,6 +72,8 @@ class SshService
         }
 
         $this->trustHostKeyOnFirstUse($server, $hostKey);
+
+        $ssh->setTimeout(max($timeout, self::COMMAND_TIMEOUT_SECONDS));
 
         $this->ssh = $ssh;
         $this->server = $server;
@@ -234,9 +244,26 @@ class SshService
             throw new Exception('SSH session is not connected.');
         }
 
+        $startedAt = now();
         $output = $this->ssh->exec(self::PATH_PREFIX.$command);
 
+        if ($this->commandTimedOut($startedAt)) {
+            // exec() returns what it has and leaves the channel open, which would break the next command.
+            $this->ssh->reset(SSH2::CHANNEL_EXEC);
+
+            throw new CommandTimedOutException(self::COMMAND_TIMEOUT_SECONDS, $command);
+        }
+
         return is_string($output) ? trim($output) : '';
+    }
+
+    /**
+     * phpseclib reports a timeout only through a flag: the (partial) output is returned as if complete.
+     * Requiring the full timeout to have elapsed keeps the closing handshake from looking like one.
+     */
+    protected function commandTimedOut(Carbon $startedAt): bool
+    {
+        return $this->ssh->isTimeout() && $startedAt->diffInSeconds(now()) >= self::COMMAND_TIMEOUT_SECONDS - 1;
     }
 
     /**
@@ -247,12 +274,20 @@ class SshService
         $privilege = $this->resolvePrivilege();
 
         if (in_array($privilege['method'], ['sudo', 'su'], true)) {
-            return $this->privilegedRunner->run(
+            $startedAt = now();
+            $result = $this->privilegedRunner->run(
                 $this->ssh,
                 $privilege['method'],
                 self::PATH_PREFIX.$command,
                 $privilege['password']
-            )['output'];
+            );
+
+            // The runner has already closed its terminal channel; the output is cut off, so refuse it.
+            if ($this->commandTimedOut($startedAt)) {
+                throw new CommandTimedOutException(self::COMMAND_TIMEOUT_SECONDS, $command);
+            }
+
+            return $result['output'];
         }
 
         return $this->execute($command);
