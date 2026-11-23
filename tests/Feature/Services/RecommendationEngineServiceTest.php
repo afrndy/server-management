@@ -67,6 +67,19 @@ class RecommendationEngineServiceTest extends TestCase
         $this->assertStringContainsString('ufw --force enable', $this->firewallRecommendation($server)->fix_command);
     }
 
+    public function test_root_login_fix_uses_a_drop_in_that_wins_over_rhel_installer_defaults(): void
+    {
+        $server = Server::factory()->create();
+        $scan = $this->scanWith($server, firewallActive: true, osFamily: 'rhel');
+        $scan->update(['ssh_config' => ['permit_root_login' => 'yes', 'port' => 2222, 'is_default_port' => false]]);
+
+        app(RecommendationEngineService::class)->generate($server, $scan);
+
+        $fix = ServerRecommendation::where('server_id', $server->id)->where('rule_key', 'security:disable-direct-root-login-via-ssh')->sole()->fix_command;
+        $this->assertStringContainsString("echo 'PermitRootLogin prohibit-password' >> /etc/ssh/sshd_config.d/00-server-hardening.conf", $fix);
+        $this->assertStringContainsString('sshd -t && systemctl reload sshd', $fix);
+    }
+
     public function test_finding_is_removed_once_the_issue_is_fixed(): void
     {
         $server = Server::factory()->create();

@@ -83,7 +83,7 @@ class RecommendationEngineService
                 'current_value' => 'PermitRootLogin yes',
                 'recommended_value' => 'PermitRootLogin prohibit-password or no',
                 'impact' => 'Closes the biggest vulnerability for unauthorized root takeovers.',
-                'fix_command' => "sed -i 's/^[#[:space:]]*PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config && systemctl restart sshd || systemctl restart ssh",
+                'fix_command' => $facts->sshDropInCommand(['PermitRootLogin' => 'prohibit-password']),
             ];
         }
 
@@ -164,7 +164,7 @@ class RecommendationEngineService
                         'current_value' => $summary['total_failed_logins'].' Failed Logins',
                         'recommended_value' => 'Enforce SSH Key Only (PasswordAuthentication no)',
                         'impact' => 'Renders server completely immune to dictionary and password guessing attacks.',
-                        'fix_command' => "sed -i 's/^[#[:space:]]*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config && systemctl reload sshd || systemctl reload ssh",
+                        'fix_command' => $facts->sshDropInCommand(['PasswordAuthentication' => 'no']),
                     ];
                 }
             }

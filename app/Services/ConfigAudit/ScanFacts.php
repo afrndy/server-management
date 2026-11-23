@@ -50,6 +50,32 @@ final class ScanFacts
     }
 
     /**
+     * Fix command that sets sshd options in a drop-in that sorts first.
+     *
+     * sshd keeps the first value it sees, and the Include of sshd_config.d sits at the top of sshd_config.
+     * So editing sshd_config alone loses to drop-ins such as 01-permitrootlogin.conf (RHEL 9 installer)
+     * or 50-cloud-init.conf. Directive names and values must be constants, never server data.
+     *
+     * @param  array<string, string>  $directives
+     */
+    public function sshDropInCommand(array $directives): string
+    {
+        $file = '/etc/ssh/sshd_config.d/00-server-hardening.conf';
+        $commands = [
+            'mkdir -p /etc/ssh/sshd_config.d',
+            "(grep -qiE '^Include[[:space:]]+/etc/ssh/sshd_config.d' /etc/ssh/sshd_config || sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config)",
+            "touch {$file}",
+        ];
+        foreach ($directives as $name => $value) {
+            $commands[] = "sed -i '/^{$name}[[:space:]]/Id' {$file}";
+            $commands[] = "echo '{$name} {$value}' >> {$file}";
+        }
+        $commands[] = $this->sshReloadCommand();
+
+        return implode(' && ', $commands);
+    }
+
+    /**
      * Parsed data of one database engine; installed is false for scans made before database checks existed.
      *
      * @param  'mysql'|'postgresql'|'redis'  $engine

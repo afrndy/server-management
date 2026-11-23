@@ -31,7 +31,7 @@ class SshExtraHardening extends HardeningCheck
                 'PermitEmptyPasswords yes',
                 'PermitEmptyPasswords no',
                 'Closes a login path that needs no secret at all.',
-                $this->dropInCommand($facts, ['PermitEmptyPasswords' => 'no']),
+                $facts->sshDropInCommand(['PermitEmptyPasswords' => 'no']),
             ));
         }
 
@@ -56,29 +56,7 @@ class SshExtraHardening extends HardeningCheck
             implode(', ', $current),
             implode(', ', array_map(fn (string $key, string $value): string => "{$key} {$value}", array_keys($options), $options)),
             'Smaller attack surface on the one service that is open to the internet.',
-            $this->dropInCommand($facts, $options),
+            $facts->sshDropInCommand($options),
         ));
-    }
-
-    /**
-     * Writes a drop-in that sorts first, so it wins over cloud-init and package defaults (sshd keeps the first value it sees).
-     *
-     * @param  array<string, string>  $directives
-     */
-    protected function dropInCommand(ScanFacts $facts, array $directives): string
-    {
-        $file = '/etc/ssh/sshd_config.d/00-server-hardening.conf';
-        $commands = [
-            'mkdir -p /etc/ssh/sshd_config.d',
-            "(grep -qiE '^Include[[:space:]]+/etc/ssh/sshd_config.d' /etc/ssh/sshd_config || sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config)",
-            "touch {$file}",
-        ];
-        foreach ($directives as $name => $value) {
-            $commands[] = "sed -i '/^{$name}[[:space:]]/Id' {$file}";
-            $commands[] = "echo '{$name} {$value}' >> {$file}";
-        }
-        $commands[] = $facts->sshReloadCommand();
-
-        return implode(' && ', $commands);
     }
 }
