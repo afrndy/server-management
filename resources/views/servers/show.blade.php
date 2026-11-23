@@ -22,6 +22,12 @@
                             @else
                                 <span class="badge bg-light text-muted border fs-12 px-2 py-1">Pending Scan</span>
                             @endif
+                            @if($server->isScanInProgress())
+                                <span class="badge badge-soft-info fs-12 px-2 py-1" id="scanInProgressBadge">
+                                    <span class="spinner-border spinner-border-sm me-1" style="width: .7rem; height: .7rem;"></span>
+                                    {{ $server->scan_state === 'queued' ? 'Scan queued…' : 'Scanning…' }}
+                                </span>
+                            @endif
                         </div>
                         <div class="text-muted fs-12 mt-1">
                             <span class="font-monospace text-dark fw-semibold"><i class="ri-terminal-line text-primary"></i> {{ $server->ssh_username . '@' . $server->ip_address . ':' . $server->ssh_port }}</span>
@@ -54,7 +60,7 @@
                     @can('manage-servers')
                     <form action="{{ route('servers.scan', $server) }}" method="POST" data-server-name="{{ $server->name }}">
                         @csrf
-                        <button type="submit" class="btn btn-success">
+                        <button type="submit" class="btn btn-success" @disabled($server->isScanInProgress())>
                             <i class="ri-radar-line align-middle me-1"></i> Scan Server Now
                         </button>
                     </form>
@@ -956,6 +962,19 @@
 @endsection
 
 @push('scripts')
+@if($server->isScanInProgress())
+<script>
+    // Background scan running: poll until it finishes, then reload to show the results.
+    (function pollScanStatus() {
+        setTimeout(() => {
+            fetch('{{ route('servers.scan-status', $server) }}', {headers: {'Accept': 'application/json'}})
+                .then(response => response.json())
+                .then(data => data.in_progress ? pollScanStatus() : window.location.reload())
+                .catch(() => pollScanStatus());
+        }, 4000);
+    })();
+</script>
+@endif
 <script>
     // Test SSH Connection via Ajax
     function runTestConnection() {

@@ -32,6 +32,17 @@ class AuthControllerTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_failed_login_is_recorded_in_audit_log(): void
+    {
+        $this->post('/login', ['username' => 'intruder@example.com', 'password' => 'guess']);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'auth.login_failed',
+            'description' => "Failed login for 'intruder@example.com'",
+            'user_id' => null,
+        ]);
+    }
+
     public function test_username_admin_does_not_fall_back_to_admin_at_admin_com_account(): void
     {
         User::factory()->create(['email' => 'admin@admin.com']);

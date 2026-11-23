@@ -3,12 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
 
 class UserController extends Controller
 {
+    public function __construct(
+        protected AuditLogger $audit
+    ) {}
+
     /**
      * Display a listing of users.
      */
@@ -59,12 +65,17 @@ class UserController extends Controller
             'email' => 'required|string|max:255|unique:users,email',
             'role' => 'required|in:admin,operator,viewer',
             'status' => 'required|in:active,inactive',
-            'password' => 'required|string|min:4|confirmed',
+            'password' => ['required', 'string', 'confirmed', Password::defaults()],
         ]);
 
         $validated['password'] = Hash::make($validated['password']);
 
-        User::create($validated);
+        $user = User::create($validated);
+        $this->audit->log('user.created', "Created user {$user->email} ({$user->role})", metadata: [
+            'user_id' => $user->id,
+            'role' => $user->role,
+            'status' => $user->status,
+        ]);
 
         return redirect()->route('users.index')
             ->with('success', 'User created successfully!');
@@ -88,7 +99,7 @@ class UserController extends Controller
             'email' => 'required|string|max:255|unique:users,email,'.$user->id,
             'role' => 'required|in:admin,operator,viewer',
             'status' => 'required|in:active,inactive',
-            'password' => 'nullable|string|min:4|confirmed',
+            'password' => ['nullable', 'string', 'confirmed', Password::defaults()],
         ]);
 
         if ($user->is($request->user()) && ($validated['role'] !== 'admin' || $validated['status'] !== 'active')) {
@@ -102,7 +113,18 @@ class UserController extends Controller
             unset($validated['password']);
         }
 
-        $user->update($validated);
+        $user->fill($validated);
+        $changed = array_keys($user->getDirty());
+        $original = $user->getOriginal();
+        $user->save();
+
+        $this->audit->log('user.updated', "Updated user {$user->email}", metadata: [
+            'user_id' => $user->id,
+            'changed_fields' => array_values(array_diff($changed, ['password'])),
+            'password_changed' => in_array('password', $changed, true),
+            'role' => in_array('role', $changed, true) ? ['from' => $original['role'], 'to' => $user->role] : null,
+            'status' => in_array('status', $changed, true) ? ['from' => $original['status'], 'to' => $user->status] : null,
+        ]);
 
         return redirect()->route('users.index')
             ->with('success', 'User updated successfully!');
@@ -117,6 +139,7 @@ class UserController extends Controller
             return back()->with('error', 'You cannot delete your own active account.');
         }
 
+        $this->audit->log('user.deleted', "Deleted user {$user->email} ({$user->role})", metadata: ['user_id' => $user->id]);
         $user->delete();
 
         return redirect()->route('users.index')

@@ -27,6 +27,8 @@ class Server extends Model
         'ssh_host_key_fingerprint',
         'ssh_host_key_trusted_at',
         'status',
+        'scan_state',
+        'scan_state_changed_at',
         'last_scanned_at',
         'last_error',
         'os_info',
@@ -49,6 +51,7 @@ class Server extends Model
         'privilege_password' => 'encrypted',
         'sudo_use_ssh_password' => 'boolean',
         'ssh_host_key_trusted_at' => 'datetime',
+        'scan_state_changed_at' => 'datetime',
         'last_scanned_at' => 'datetime',
         'performance_score' => 'integer',
         'security_score' => 'integer',
@@ -92,6 +95,22 @@ class Server extends Model
         }
 
         return $this->privilege_password ?: null;
+    }
+
+    /**
+     * A scan is queued or running. States older than the job timeout are treated
+     * as stale (e.g. the worker was killed), so the server never stays stuck.
+     */
+    public function isScanInProgress(): bool
+    {
+        return in_array($this->scan_state, ['queued', 'running'], true)
+            && $this->scan_state_changed_at
+            && $this->scan_state_changed_at->gt(now()->subMinutes(30));
+    }
+
+    public function markScanState(?string $state): void
+    {
+        $this->forceFill(['scan_state' => $state, 'scan_state_changed_at' => $state ? now() : null])->saveQuietly();
     }
 
     public function getRamUsagePercentageAttribute(): int

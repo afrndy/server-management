@@ -85,7 +85,7 @@
                             <div class="row">
                                 <div class="col-md-6 mb-2">
                                     <label class="form-label fw-semibold fs-13">New Password</label>
-                                    <input type="password" name="password" class="form-control @error('password') is-invalid @enderror" placeholder="Min. 4 characters">
+                                    <input type="password" name="password" class="form-control @error('password') is-invalid @enderror" placeholder="At least 10 characters, letters and numbers">
                                     @error('password')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror

@@ -2,11 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        protected AuditLogger $audit
+    ) {}
+
     /**
      * Show login form
      */
@@ -32,6 +37,8 @@ class AuthController extends Controller
         $remember = $request->boolean('remember');
 
         if (! Auth::attempt(['email' => $credentials['username'], 'password' => $credentials['password']], $remember)) {
+            $this->audit->log('auth.login_failed', "Failed login for '{$credentials['username']}'", metadata: ['username' => $credentials['username']]);
+
             return back()->withInput($request->only('username', 'remember'))
                 ->withErrors([
                     'username' => 'The provided credentials do not match our records.',
@@ -39,6 +46,7 @@ class AuthController extends Controller
         }
 
         if (! Auth::user()->isActive()) {
+            $this->audit->log('auth.login_blocked', 'Login refused: account is deactivated', actor: Auth::user());
             Auth::logout();
 
             return back()->withInput($request->only('username', 'remember'))
@@ -48,6 +56,7 @@ class AuthController extends Controller
         }
 
         $request->session()->regenerate();
+        $this->audit->log('auth.login', 'Signed in');
 
         return redirect()->intended(route('dashboard'))
             ->with('success', 'Welcome back, '.Auth::user()->name.'!');
@@ -58,6 +67,10 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
+        if (Auth::check()) {
+            $this->audit->log('auth.logout', 'Signed out');
+        }
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

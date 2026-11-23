@@ -4,10 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Server;
 use App\Models\ServerRecommendation;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 
 class RecommendationController extends Controller
 {
+    public function __construct(
+        protected AuditLogger $audit
+    ) {}
+
     public function index(Request $request)
     {
         $query = ServerRecommendation::with('server');
@@ -43,6 +48,13 @@ class RecommendationController extends Controller
             'is_resolved' => ! $recommendation->is_resolved,
         ]);
 
+        $this->audit->log(
+            'recommendation.'.($recommendation->is_resolved ? 'resolved' : 'reopened'),
+            ($recommendation->is_resolved ? 'Marked resolved: ' : 'Reopened: ').$recommendation->title,
+            $recommendation->server,
+            ['recommendation_id' => $recommendation->id, 'rule_key' => $recommendation->rule_key]
+        );
+
         return back()->with('success', 'Recommendation status updated successfully.');
     }
 
@@ -52,6 +64,9 @@ class RecommendationController extends Controller
     public function generateScript(Server $server)
     {
         $recs = $server->recommendations()->where('is_resolved', false)->whereNotNull('fix_command')->get();
+        $this->audit->log('server.script_downloaded', "Downloaded remediation script ({$recs->count()} fixes)", $server, [
+            'recommendation_ids' => $recs->pluck('id')->all(),
+        ]);
 
         $serverName = $this->toSingleLine($server->name);
         $serverIp = $this->toSingleLine($server->ip_address);

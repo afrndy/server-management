@@ -422,6 +422,14 @@
                     </a>
                 </li>
                 @endcan
+                @can('view-audit-log')
+                <li>
+                    <a href="{{ route('audit-logs.index') }}" class="nav-link-custom {{ request()->routeIs('audit-logs.*') ? 'active' : '' }}">
+                        <i class="ri-file-shield-2-line"></i>
+                        <span>Audit Log</span>
+                    </a>
+                </li>
+                @endcan
                 <li class="menu-title">Account</li>
                 <li>
                     <form action="{{ route('logout') }}" method="POST" id="sidebarLogoutForm">

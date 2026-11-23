@@ -2,8 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ScanServer;
 use App\Models\Server;
-use App\Services\ServerScannerService;
+use App\Services\AuditLogger;
 use App\Services\SshService;
 use Exception;
 use Illuminate\Http\Request;
@@ -11,9 +12,14 @@ use Illuminate\Validation\ValidationException;
 
 class ServerController extends Controller
 {
+    /**
+     * Fields whose values must never be written to the audit log.
+     */
+    protected const SECRET_FIELDS = ['ssh_password', 'ssh_private_key', 'ssh_key_passphrase', 'privilege_password'];
+
     public function __construct(
-        protected ServerScannerService $scannerService,
-        protected SshService $sshService
+        protected SshService $sshService,
+        protected AuditLogger $audit
     ) {}
 
     public function index(Request $request)
@@ -45,11 +51,6 @@ class ServerController extends Controller
         return view('servers.create');
     }
 
-    /**
-     * Maximum seconds a synchronous scan request may run (SSH audit + log reading).
-     */
-    protected const SCAN_TIME_LIMIT_SECONDS = 300;
-
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -66,19 +67,16 @@ class ServerController extends Controller
         ], $this->privilegeMessages());
 
         $server = Server::create($this->normalizePrivilegeFields($validated, $request));
+        $this->audit->log('server.created', "Added server {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}", $server, [
+            'auth_type' => $server->auth_type,
+            'privilege_mode' => $server->privilege_mode,
+        ]);
 
         if ($request->boolean('auto_scan')) {
-            set_time_limit(self::SCAN_TIME_LIMIT_SECONDS);
+            $this->queueScan($server, 'initial');
 
-            try {
-                $this->scannerService->scan($server);
-
-                return redirect()->route('servers.show', $server)
-                    ->with('success', 'Server added successfully and initial audit scan completed!');
-            } catch (Exception $e) {
-                return redirect()->route('servers.show', $server)
-                    ->with('warning', 'Server added, but initial scan encountered an error: '.$e->getMessage());
-            }
+            return redirect()->route('servers.show', $server)
+                ->with('success', 'Server added. The initial audit scan is running in the background.');
         }
 
         return redirect()->route('servers.show', $server)
@@ -170,7 +168,16 @@ class ServerController extends Controller
             }
         }
 
-        $server->update($validated);
+        $server->fill($validated);
+        $changed = array_keys($server->getDirty());
+        $server->save();
+
+        $this->audit->log('server.updated', 'Updated server settings', $server, [
+            // Field names only; secret values are never logged.
+            'changed_fields' => array_values(array_diff($changed, self::SECRET_FIELDS)),
+            'changed_secrets' => array_values(array_intersect($changed, self::SECRET_FIELDS)),
+            'target_changed' => $targetChanged,
+        ]);
 
         return redirect()->route('servers.show', $server)
             ->with('success', 'Server details updated successfully!');
@@ -178,6 +185,7 @@ class ServerController extends Controller
 
     public function destroy(Server $server)
     {
+        $this->audit->log('server.deleted', "Deleted server {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}", $server);
         $server->delete();
 
         return redirect()->route('servers.index')
@@ -190,6 +198,7 @@ class ServerController extends Controller
     public function testConnection(Server $server)
     {
         $res = $this->sshService->testConnection($server);
+        $this->auditConnectionTest($server, $res);
 
         if (request()->wantsJson() || request()->ajax()) {
             return response()->json($res);
@@ -233,7 +242,31 @@ class ServerController extends Controller
 
         $res = $this->sshService->testCredentials($validated);
 
+        $existing = ! empty($validated['server_id']) ? Server::find($validated['server_id']) : null;
+        $this->auditConnectionTest($existing, $res, "{$validated['ssh_username']}@{$validated['ip_address']}:{$validated['ssh_port']}");
+
         return response()->json($res);
+    }
+
+    /**
+     * @param  array{success: bool, message: string}  $result
+     */
+    protected function auditConnectionTest(?Server $server, array $result, ?string $target = null): void
+    {
+        $target ??= $server ? "{$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}" : 'unknown';
+
+        if (! $result['success'] && str_contains($result['message'], 'has CHANGED')) {
+            $this->audit->log('security.host_key_mismatch', $result['message'], $server, ['target' => $target]);
+
+            return;
+        }
+
+        $this->audit->log(
+            'server.connection_test',
+            ($result['success'] ? 'SSH test succeeded' : 'SSH test failed').": {$target}",
+            $server,
+            ['success' => $result['success'], 'root_access' => $result['privilege']['method'] ?? null]
+        );
     }
 
     /**
@@ -272,7 +305,12 @@ class ServerController extends Controller
             && $request->boolean('sudo_use_ssh_password')
             && $validated['auth_type'] === 'password';
 
-        $validated['sudo_use_ssh_password'] = $reusesSshPassword;
+        // Only meaningful for sudo; leave the stored preference alone otherwise.
+        if ($mode === 'sudo') {
+            $validated['sudo_use_ssh_password'] = $reusesSshPassword;
+        } else {
+            unset($validated['sudo_use_ssh_password']);
+        }
 
         if ($mode === 'auto' || $reusesSshPassword) {
             $validated['privilege_password'] = null;
@@ -333,6 +371,10 @@ class ServerController extends Controller
      */
     public function resetHostKey(Server $server)
     {
+        $this->audit->log('server.host_key_reset', "Cleared trusted host key {$server->ssh_host_key_fingerprint}", $server, [
+            'previous_fingerprint' => $server->ssh_host_key_fingerprint,
+        ]);
+
         $server->update([
             'ssh_host_key_algorithm' => null,
             'ssh_host_key_fingerprint' => null,
@@ -343,19 +385,38 @@ class ServerController extends Controller
     }
 
     /**
-     * Trigger Server Scan
+     * Queue a background scan.
      */
     public function scan(Server $server)
     {
-        set_time_limit(self::SCAN_TIME_LIMIT_SECONDS);
-
-        try {
-            $this->scannerService->scan($server);
-
-            return back()->with('success', 'Server configuration scan and log analysis completed successfully!');
-        } catch (Exception $e) {
-            return back()->with('error', 'Failed to scan server: '.$e->getMessage());
+        if ($server->isScanInProgress()) {
+            return back()->with('warning', 'A scan for this server is already in progress.');
         }
+
+        $this->queueScan($server, 'manual');
+
+        return back()->with('success', 'Scan started in the background. This page updates automatically when it finishes.');
+    }
+
+    /**
+     * Polled by the server page while a scan runs.
+     */
+    public function scanStatus(Server $server)
+    {
+        return response()->json([
+            'in_progress' => $server->isScanInProgress(),
+            'scan_state' => $server->scan_state,
+            'status' => $server->status,
+            'last_scanned_at' => $server->last_scanned_at?->toIso8601String(),
+            'last_error' => $server->last_error,
+        ]);
+    }
+
+    protected function queueScan(Server $server, string $trigger): void
+    {
+        $server->markScanState('queued');
+        ScanServer::dispatch($server, auth()->id(), $trigger);
+        $this->audit->log('server.scan_requested', "Requested a scan ({$trigger})", $server, ['trigger' => $trigger]);
     }
 
     /**
@@ -366,6 +427,9 @@ class ServerController extends Controller
         $request->validate([
             'command' => 'required|string|max:1000',
         ]);
+
+        // Logged before running, so the trail exists even if the command hangs or kills the session.
+        $this->audit->log('terminal.command', $request->command, $server, ['command' => $request->command]);
 
         try {
             $this->sshService->connect($server);

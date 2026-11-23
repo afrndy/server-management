@@ -2,10 +2,14 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Jobs\ScanServer;
+use App\Models\AuditLog;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\SshService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class ServerControllerTest extends TestCase
@@ -97,6 +101,79 @@ class ServerControllerTest extends TestCase
 
         $response->assertSessionHasErrors(['ssh_password' => 'Host, port or username changed: please re-enter the SSH credentials.']);
         $this->assertSame('10.0.0.5', $server->fresh()->ip_address);
+    }
+
+    public function test_scan_is_queued_in_background_and_audited(): void
+    {
+        Queue::fake([ScanServer::class]);
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+
+        $this->actingAs($operator)->post(route('servers.scan', $server))
+            ->assertSessionHas('success', 'Scan started in the background. This page updates automatically when it finishes.');
+
+        Queue::assertPushed(ScanServer::class, fn (ScanServer $job): bool => $job->server->is($server)
+            && $job->requestedByUserId === $operator->id
+            && $job->trigger === 'manual');
+        $this->assertSame('queued', $server->fresh()->scan_state);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'server.scan_requested', 'server_id' => $server->id, 'user_id' => $operator->id]);
+    }
+
+    public function test_scan_is_not_queued_twice_while_one_is_in_progress(): void
+    {
+        Queue::fake([ScanServer::class]);
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()]);
+
+        $this->actingAs($operator)->post(route('servers.scan', $server))
+            ->assertSessionHas('warning', 'A scan for this server is already in progress.');
+
+        Queue::assertNotPushed(ScanServer::class);
+    }
+
+    public function test_viewer_can_poll_scan_status(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        $server = Server::factory()->create(['scan_state' => 'running', 'scan_state_changed_at' => now()]);
+
+        $this->actingAs($viewer)->getJson(route('servers.scan-status', $server))
+            ->assertOk()
+            ->assertJson(['in_progress' => true, 'scan_state' => 'running']);
+    }
+
+    public function test_terminal_command_is_audited_before_it_runs(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('connect')->once();
+            $mock->shouldReceive('execute')->once()->with('systemctl restart nginx')->andReturn('');
+        });
+
+        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'systemctl restart nginx'])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'terminal.command',
+            'description' => 'systemctl restart nginx',
+            'user_id' => $operator->id,
+            'server_id' => $server->id,
+        ]);
+    }
+
+    public function test_update_audit_lists_changed_secrets_without_their_values(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+
+        $this->actingAs($operator)->put(route('servers.update', $server), $this->updatePayload($server, [
+            'name' => 'renamed',
+            'ssh_password' => 'Sup3r-Secret-Value',
+        ]));
+
+        $log = AuditLog::where('action', 'server.updated')->sole();
+        $this->assertSame(['name'], $log->metadata['changed_fields']);
+        $this->assertSame(['ssh_password'], $log->metadata['changed_secrets']);
+        $this->assertStringNotContainsString('Sup3r-Secret-Value', json_encode($log->getAttributes()));
     }
 
     public function test_update_to_new_host_forgets_trusted_host_key(): void

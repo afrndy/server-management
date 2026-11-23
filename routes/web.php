@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\RecommendationController;
@@ -29,6 +30,7 @@ Route::middleware('auth')->group(function () {
     // All roles (including viewer): read-only pages
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::resource('servers', ServerController::class)->only(['index', 'show']);
+    Route::get('servers/{server}/scan-status', [ServerController::class, 'scanStatus'])->name('servers.scan-status');
     Route::get('scoring', [ServerScoreController::class, 'index'])->name('scoring.index');
     Route::get('scoring/{server}', [ServerScoreController::class, 'show'])->name('scoring.show');
     Route::get('recommendations', [RecommendationController::class, 'index'])->name('recommendations.index');
@@ -37,6 +39,11 @@ Route::middleware('auth')->group(function () {
     Route::post('servers/{server}/reset-host-key', [ServerController::class, 'resetHostKey'])
         ->name('servers.reset-host-key')
         ->middleware('can:reset-host-keys');
+
+    // Admin only: audit trail
+    Route::get('audit-logs', [AuditLogController::class, 'index'])
+        ->name('audit-logs.index')
+        ->middleware('can:view-audit-log');
 
     // Admin only: user management
     Route::resource('users', UserController::class)->except(['show'])->middleware('can:manage-users');
