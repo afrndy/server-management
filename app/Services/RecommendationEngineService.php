@@ -17,9 +17,24 @@ class RecommendationEngineService
     public function __construct(protected ConfigAuditor $configAuditor) {}
 
     /**
-     * Generate structured optimization recommendations.
+     * Generate structured optimization recommendations and store them for the server.
+     *
+     * @return array<int, ServerRecommendation>
      */
     public function generate(Server $server, ServerScan $scan): array
+    {
+        return $this->syncRecommendations($server, $this->build($server, $scan));
+    }
+
+    /**
+     * Compute the recommendations for a scan without storing anything.
+     *
+     * Log-driven recommendations come from the server's current log snapshot, not from the scan,
+     * so they are left out when an older scan is evaluated ($includeLogs = false).
+     *
+     * @return array<int, array<string, string>>
+     */
+    public function build(Server $server, ServerScan $scan, bool $includeLogs = true): array
     {
         $recommendations = [];
         $sys = $scan->system_config ?? [];
@@ -136,7 +151,7 @@ class RecommendationEngineService
         }
 
         // 4. Log-driven Recommendations
-        $logs = ServerLog::where('server_id', $server->id)->get();
+        $logs = $includeLogs ? ServerLog::where('server_id', $server->id)->get() : collect();
         foreach ($logs as $log) {
             if ($log->log_type === 'nginx_error' || $log->log_type === 'nginx_access') {
                 $summary = $log->summary ?? [];
@@ -194,7 +209,7 @@ class RecommendationEngineService
             }
         }
 
-        return $this->syncRecommendations($server, $recommendations);
+        return $recommendations;
     }
 
     /**
