@@ -1,0 +1,28 @@
+# Secrets and local settings: configuration reaches the containers through compose, never the image.
+.env
+.env.*
+!.env.example
+
+# Rebuilt inside the image (production dependencies only).
+vendor
+node_modules
+bootstrap/cache/*.php
+
+# Local runtime data.
+storage/logs/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+database/*.sqlite*
+public/build
+public/hot
+
+# Not needed at runtime.
+.git
+.github
+.claude
+.mcp.json
+.phpunit.result.cache
+tests
+CLAUDE-SECURITY-*
+*.bat

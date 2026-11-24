@@ -112,4 +112,125 @@ http://127.0.0.1:8000
 ```
 
 ### 🔐 Login:
-Set `ADMIN_SEED_PASSWORD` in `.env`, then run `php artisan db:seed --class=UserSeeder`. This creates the `admin` and `admin@admin.com` accounts. Without that variable the password is the insecure default `admin`, so always set it. Passwords need at least 10 characters with letters and numbers. Two-factor authentication (TOTP) can be enabled from *Account Security*.
+Set `ADMIN_SEED_PASSWORD` in `.env`, then run `php artisan db:seed --class=UserSeeder`. This creates the `admin` and `admin@admin.com` accounts. The seeder stops if the variable is missing or too weak: passwords need at least 10 characters with letters and numbers. Two-factor authentication (TOTP) can be enabled from *Account Security*.
+
+---
+
+## 🐳 Deploy with Docker Compose (production)
+
+The repository ships a production stack in `compose.yaml`:
+
+| Container | What it does |
+|---|---|
+| `web` | Caddy. Serves `public/`, passes PHP requests to `app`, and gets a Let's Encrypt certificate when you give it a domain name |
+| `app` | PHP 8.3 FPM running the Laravel application |
+| `queue` | `php artisan queue:work`: runs the scans (without it, scans stay *Queued*) |
+| `scheduler` | `php artisan schedule:work`: nightly scans, alerts and history pruning |
+| `mysql` | MySQL 8.4. Not published outside the Docker network |
+| `migrate` | Runs `php artisan migrate --force` on every start, then exits. The other app containers wait for it |
+
+Data lives in named volumes: `mysql-data` (database), `storage` (logs, compiled views) and `caddy-data` (certificates).
+
+### 1. Prepare the server
+
+- A Linux server with **Docker Engine** and the **Compose plugin** (`docker compose version` should print v2.x). See <https://docs.docker.com/engine/install/>.
+- For HTTPS: a DNS `A` record pointing your domain (for example `monitor.example.com`) at the server, and ports **80** and **443** open to the internet. Let's Encrypt needs both.
+- The server must be able to reach your managed servers over SSH (usually port 22).
+
+### 2. Get the code
+
+```bash
+git clone <your repository URL> server-management
+cd server-management
+```
+
+### 3. Create `.env`
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Edit `.env` and set at least these values:
+
+```env
+APP_NAME="Server Management"
+APP_URL=https://monitor.example.com
+SITE_ADDRESS=monitor.example.com
+
+DB_DATABASE=server_management
+DB_USERNAME=server_management      # not "root": the MySQL image creates this user
+DB_PASSWORD=<long random password>
+DB_ROOT_PASSWORD=<another long random password>
+
+ADMIN_SEED_PASSWORD=<initial admin password, 10+ characters with letters and numbers>
+
+SESSION_SECURE_COOKIE=true          # cookies only over HTTPS
+LOG_LEVEL=warning
+```
+
+`compose.yaml` itself sets `APP_ENV=production`, `APP_DEBUG=false`, `LOG_CHANNEL=stderr` and the database host, so you do not need to change `DB_HOST`. Mail and alert settings (`MAIL_*`, `ALERT_*`) work the same as without Docker.
+
+A random password can be made with `openssl rand -base64 24`.
+
+### 4. Build the images and create the application key
+
+```bash
+docker compose build
+docker compose run --rm --no-deps --entrypoint php app artisan key:generate --show
+```
+
+Copy the printed `base64:...` value into `.env` as `APP_KEY=base64:...`.
+
+> **Keep `APP_KEY` safe and never change it.** The stored SSH passwords, private keys and 2FA secrets are encrypted with it. If the key is lost or replaced, every saved server credential becomes unreadable. Back up `.env` together with the database.
+
+### 5. Start the stack
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+`migrate` should show *Exited (0)*, and the other containers *running*. The first start of `web` with a domain takes a few seconds while Caddy requests the certificate.
+
+### 6. Create the first administrator
+
+```bash
+docker compose exec app php artisan db:seed --class=UserSeeder --force
+```
+
+Open `https://monitor.example.com`, sign in as `admin@admin.com` with `ADMIN_SEED_PASSWORD`, then change the password and turn on two-factor authentication under *Account Security*. You can remove `ADMIN_SEED_PASSWORD` from `.env` afterwards.
+
+### Everyday tasks
+
+| Task | Command |
+|---|---|
+| Follow the logs | `docker compose logs -f app queue scheduler web` |
+| Run an artisan command | `docker compose exec app php artisan <command>` |
+| Send a test alert | `docker compose exec app php artisan alerts:test` |
+| Stop / start | `docker compose stop` / `docker compose start` |
+| Update to new code | `git pull && docker compose build && docker compose up -d` (migrations run by themselves) |
+| Back up the database | `docker compose exec -T mysql sh -c 'exec mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' > backup-$(date +%F).sql` |
+| Restore a backup | `docker compose exec -T mysql sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < backup.sql` |
+
+After changing `.env`, run `docker compose up -d` again so the containers pick up the new values. `docker compose down` keeps the volumes. `docker compose down -v` **deletes the database**.
+
+### Without a domain name
+
+For a first test, or on a network only you can reach (VPN, office LAN), use plain HTTP:
+
+```env
+SITE_ADDRESS=:80
+APP_URL=http://<server IP>
+SESSION_SECURE_COOKIE=false
+```
+
+Passwords and SSH credentials then cross the network unencrypted, so do not use this over the internet.
+
+### Troubleshooting
+
+- **Scans stay in *Queued*.** Check `docker compose logs queue`. The worker must be running.
+- **`APP_KEY is empty`** in the logs. Do step 4, then `docker compose up -d`.
+- **The certificate is not issued.** The DNS record must point at this server, and ports 80 and 443 must be reachable from the internet. See `docker compose logs web`.
+- **`migrate` exited with an error.** `docker compose logs migrate`. Usually the `DB_*` values in `.env` do not match what MySQL was first created with: the MySQL container only reads them when its volume is empty.
+- **A scan is cut off when stopping.** `docker compose stop` gives a running scan 2 minutes to finish its current stage.

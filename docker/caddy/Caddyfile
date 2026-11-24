@@ -1,0 +1,21 @@
+{
+	# No admin API: nothing in this setup reconfigures Caddy at runtime.
+	admin off
+}
+
+# SITE_ADDRESS from .env:
+#   a domain (monitor.example.com)  -> HTTPS with an automatic Let's Encrypt certificate
+#   :80 (default)                   -> plain HTTP, e.g. behind a VPN or for a first test
+{$SITE_ADDRESS::80} {
+	root * /var/www/html/public
+	encode zstd gzip
+
+	# PHP runs in the app container, where the code lives at the same path.
+	php_fastcgi app:9000
+
+	file_server {
+		hide .htaccess
+	}
+
+	header -Server
+}
