@@ -2,26 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\FilterAuditLogsRequest;
 use App\Models\AuditLog;
 use App\Models\Server;
 use App\Models\User;
-use Illuminate\Http\Request;
 
 class AuditLogController extends Controller
 {
     /**
      * Browse the audit trail (admin only).
      */
-    public function index(Request $request)
+    public function index(FilterAuditLogsRequest $request)
     {
-        $filters = $request->validate([
-            'search' => 'nullable|string|max:200',
-            'action' => 'nullable|string|max:100',
-            'user_id' => 'nullable|integer',
-            'server_id' => 'nullable|integer',
-            'from' => 'nullable|date',
-            'to' => 'nullable|date',
-        ]);
+        $filters = $request->validated();
 
         $logs = AuditLog::query()
             ->when($filters['search'] ?? null, fn ($q, $search) => $q->where(fn ($q) => $q

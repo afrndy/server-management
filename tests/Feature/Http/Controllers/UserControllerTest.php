@@ -94,4 +94,20 @@ class UserControllerTest extends TestCase
         $this->assertSame('viewer', $other->role);
         $this->assertSame('inactive', $other->status);
     }
+
+    public function test_update_rejects_an_email_already_used_by_another_user(): void
+    {
+        $admin = User::factory()->create();
+        $other = User::factory()->role('operator')->create();
+
+        $response = $this->actingAs($admin)->put(route('users.update', $other), [
+            'name' => $other->name,
+            'email' => $admin->email,
+            'role' => 'operator',
+            'status' => 'active',
+        ]);
+
+        $response->assertSessionHasErrors(['email' => 'The email has already been taken.']);
+        $this->assertNotSame($admin->email, $other->fresh()->email);
+    }
 }

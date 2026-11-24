@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreServerRequest;
+use App\Http\Requests\TestServerConnectionRequest;
+use App\Http\Requests\UpdateServerRequest;
 use App\Jobs\ScanServer;
 use App\Models\AuditLog;
 use App\Models\Server;
@@ -10,7 +13,6 @@ use App\Services\ScanCanceller;
 use App\Services\SshService;
 use Exception;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 
 class ServerController extends Controller
 {
@@ -53,22 +55,9 @@ class ServerController extends Controller
         return view('servers.create');
     }
 
-    public function store(Request $request)
+    public function store(StoreServerRequest $request)
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
-            'ip_address' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-:\[\]]+$/'],
-            'ssh_port' => 'required|integer|min:1|max:65535',
-            'ssh_username' => 'required|string|max:100',
-            'auth_type' => 'required|in:password,key',
-            'ssh_password' => 'nullable|required_if:auth_type,password|string',
-            'ssh_private_key' => 'nullable|required_if:auth_type,key|string',
-            'ssh_key_passphrase' => 'nullable|string',
-            ...$this->privilegeRules(),
-            'privilege_password' => 'nullable|required_if:privilege_mode,su|string',
-        ], $this->privilegeMessages());
-
-        $server = Server::create($this->normalizePrivilegeFields($validated, $request));
+        $server = Server::create($this->normalizePrivilegeFields($request->validated(), $request));
         $this->audit->log('server.created', "Added server {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}", $server, [
             'auth_type' => $server->auth_type,
             'privilege_mode' => $server->privilege_mode,
@@ -102,48 +91,10 @@ class ServerController extends Controller
         return view('servers.edit', compact('server'));
     }
 
-    public function update(Request $request, Server $server)
+    public function update(UpdateServerRequest $request, Server $server)
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
-            'ip_address' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-:\[\]]+$/'],
-            'ssh_port' => 'required|integer|min:1|max:65535',
-            'ssh_username' => 'required|string|max:100',
-            'auth_type' => 'required|in:password,key',
-            'ssh_password' => 'nullable|string',
-            'ssh_private_key' => 'nullable|string',
-            'ssh_key_passphrase' => 'nullable|string',
-            ...$this->privilegeRules(),
-            'privilege_password' => 'nullable|string',
-        ], $this->privilegeMessages());
-
-        // Stored secrets must never be sent to a new host/account without being re-entered;
-        // otherwise anyone who can edit a server could redirect it and capture the saved password.
-        $targetChanged = $validated['ip_address'] !== $server->ip_address
-            || (int) $validated['ssh_port'] !== (int) $server->ssh_port
-            || $validated['ssh_username'] !== $server->ssh_username;
-
-        if ($targetChanged) {
-            $missingSecret = $validated['auth_type'] === 'key'
-                ? (empty($validated['ssh_private_key']) ? 'ssh_private_key' : null)
-                : (empty($validated['ssh_password']) ? 'ssh_password' : null);
-
-            if ($missingSecret) {
-                throw ValidationException::withMessages([
-                    $missingSecret => 'Host, port or username changed: please re-enter the SSH credentials.',
-                ]);
-            }
-        }
-
-        // Switching to su needs a root password unless one is already stored for su (on the same target)
-        $hasStoredRootPassword = ! $targetChanged && $server->privilege_mode === 'su' && ! empty($server->privilege_password);
-        if ($validated['privilege_mode'] === 'su' && empty($validated['privilege_password']) && ! $hasStoredRootPassword) {
-            throw ValidationException::withMessages([
-                'privilege_password' => 'The root password is required for the su method.',
-            ]);
-        }
-
-        $validated = $this->normalizePrivilegeFields($validated, $request, $targetChanged ? null : $server);
+        $targetChanged = $request->targetChanged();
+        $validated = $this->normalizePrivilegeFields($request->validated(), $request, $targetChanged ? null : $server);
 
         if ($targetChanged) {
             // A different host has a different key: trust it afresh on the next connection.
@@ -220,21 +171,9 @@ class ServerController extends Controller
     /**
      * Test Raw SSH Connection before saving server (Ajax)
      */
-    public function testRawConnection(Request $request)
+    public function testRawConnection(TestServerConnectionRequest $request)
     {
-        $validated = $request->validate([
-            'ip_address' => 'required|string',
-            'ssh_port' => 'required|integer|min:1|max:65535',
-            'ssh_username' => 'required|string',
-            'auth_type' => 'required|in:password,key',
-            'ssh_password' => 'nullable|string',
-            'ssh_private_key' => 'nullable|string',
-            'ssh_key_passphrase' => 'nullable|string',
-            ...$this->privilegeRules(),
-            'privilege_password' => 'nullable|string',
-            'server_id' => 'nullable|integer|exists:servers,id',
-        ], $this->privilegeMessages());
-
+        $validated = $request->validated();
         $validated['sudo_use_ssh_password'] = $request->boolean('sudo_use_ssh_password');
 
         // On the edit form, blank secret fields mean "keep the stored value", so test with those.
@@ -269,29 +208,6 @@ class ServerController extends Controller
             $server,
             ['success' => $result['success'], 'root_access' => $result['privilege']['method'] ?? null]
         );
-    }
-
-    /**
-     * Validation rules shared by the add/edit forms and the live SSH test.
-     *
-     * @return array<string, string>
-     */
-    protected function privilegeRules(): array
-    {
-        return [
-            'privilege_mode' => 'required|in:auto,sudo,su',
-            'sudo_use_ssh_password' => 'nullable|boolean',
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    protected function privilegeMessages(): array
-    {
-        return [
-            'privilege_password.required_if' => 'The root password is required for the su method.',
-        ];
     }
 
     /**

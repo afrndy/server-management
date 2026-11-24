@@ -142,6 +142,32 @@ class ServerControllerTest extends TestCase
         $this->assertSame('10.0.0.5', $server->fresh()->ip_address);
     }
 
+    public function test_update_rejects_new_host_without_reentering_private_key_for_key_auth(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5', 'auth_type' => 'key', 'ssh_private_key' => 'stored-key']);
+
+        $response = $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['ip_address' => '198.51.100.9']));
+
+        $response->assertSessionHasErrors(['ssh_private_key' => 'Host, port or username changed: please re-enter the SSH credentials.']);
+        $this->assertSame('10.0.0.5', $server->fresh()->ip_address);
+    }
+
+    public function test_update_keeping_su_on_the_same_target_reuses_the_stored_root_password(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['privilege_mode' => 'su', 'privilege_password' => 'root-pass']);
+
+        $response = $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['name' => 'renamed']));
+
+        $response->assertSessionHasNoErrors();
+        $server->refresh();
+        $this->assertSame('renamed', $server->name);
+        $this->assertSame('root-pass', $server->privilege_password);
+    }
+
     public function test_scan_is_queued_in_background_and_audited(): void
     {
         Queue::fake([ScanServer::class]);

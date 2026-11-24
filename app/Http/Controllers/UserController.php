@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreUserRequest;
+use App\Http\Requests\UpdateUserRequest;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules\Password;
 
 class UserController extends Controller
 {
@@ -58,15 +59,9 @@ class UserController extends Controller
     /**
      * Store a newly created user in storage.
      */
-    public function store(Request $request)
+    public function store(StoreUserRequest $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|max:255|unique:users,email',
-            'role' => 'required|in:admin,operator,viewer',
-            'status' => 'required|in:active,inactive',
-            'password' => ['required', 'string', 'confirmed', Password::defaults()],
-        ]);
+        $validated = $request->validated();
 
         $validated['password'] = Hash::make($validated['password']);
 
@@ -92,15 +87,9 @@ class UserController extends Controller
     /**
      * Update the specified user in storage.
      */
-    public function update(Request $request, User $user)
+    public function update(UpdateUserRequest $request, User $user)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|max:255|unique:users,email,'.$user->id,
-            'role' => 'required|in:admin,operator,viewer',
-            'status' => 'required|in:active,inactive',
-            'password' => ['nullable', 'string', 'confirmed', Password::defaults()],
-        ]);
+        $validated = $request->validated();
 
         if ($user->is($request->user()) && ($validated['role'] !== 'admin' || $validated['status'] !== 'active')) {
             return back()->withInput()
