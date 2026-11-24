@@ -26,7 +26,7 @@ class TestServerConnectionRequest extends FormRequest
         return [
             'ip_address' => 'required|string',
             'ssh_port' => 'required|integer|min:1|max:65535',
-            'ssh_username' => 'required|string',
+            'ssh_username' => $this->sshUsernameRules(),
             'auth_type' => 'required|in:password,key',
             'ssh_password' => 'nullable|string',
             'ssh_private_key' => 'nullable|string',

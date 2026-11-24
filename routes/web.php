@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Route;
 
 // Authentication Routes
 Route::get('login', [AuthController::class, 'showLoginForm'])->name('login');
-Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+Route::post('login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('logout', [AuthController::class, 'logout'])->name('logout');
 
 // Second login step (password already verified; user id waits in the session)
@@ -26,12 +26,12 @@ Route::post('two-factor-challenge', [TwoFactorChallengeController::class, 'store
 Route::middleware('auth')->group(function () {
     // Operator & Admin: server changes, scans, terminal and remediation scripts
     Route::middleware('can:manage-servers')->group(function () {
-        Route::post('servers/test-connection', [ServerController::class, 'testRawConnection'])->name('servers.test-raw-connection');
+        Route::post('servers/test-connection', [ServerController::class, 'testRawConnection'])->middleware('throttle:ssh')->name('servers.test-raw-connection');
         Route::resource('servers', ServerController::class)->except(['index', 'show']);
-        Route::post('servers/{server}/test-connection', [ServerController::class, 'testConnection'])->name('servers.test-connection');
+        Route::post('servers/{server}/test-connection', [ServerController::class, 'testConnection'])->middleware('throttle:ssh')->name('servers.test-connection');
         Route::post('servers/{server}/scan', [ServerController::class, 'scan'])->name('servers.scan');
         Route::post('servers/{server}/scan/cancel', [ServerController::class, 'cancelScan'])->name('servers.scan.cancel');
-        Route::post('servers/{server}/terminal', [ServerController::class, 'executeCommand'])->name('servers.terminal');
+        Route::post('servers/{server}/terminal', [ServerController::class, 'executeCommand'])->middleware('throttle:ssh')->name('servers.terminal');
         Route::get('servers/{server}/generate-script', [RecommendationController::class, 'generateScript'])->name('servers.generate-script');
         Route::post('recommendations/{recommendation}/toggle', [RecommendationController::class, 'toggleResolve'])->name('recommendations.toggle');
     });

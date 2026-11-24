@@ -67,4 +67,23 @@ class AuthControllerTest extends TestCase
         $this->post('/login', ['username' => 'ops@example.com', 'password' => 'wrong'])
             ->assertTooManyRequests();
     }
+
+    public function test_one_account_is_locked_after_twenty_attempts_even_from_different_addresses(): void
+    {
+        User::factory()->create(['email' => 'ops@example.com']);
+
+        for ($attempt = 1; $attempt <= 20; $attempt++) {
+            $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$attempt}"])
+                ->post('/login', ['username' => 'ops@example.com', 'password' => 'wrong'])
+                ->assertRedirect();
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->post('/login', ['username' => 'ops@example.com', 'password' => 'wrong'])
+            ->assertTooManyRequests();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->post('/login', ['username' => 'other@example.com', 'password' => 'wrong'])
+            ->assertRedirect();
+    }
 }

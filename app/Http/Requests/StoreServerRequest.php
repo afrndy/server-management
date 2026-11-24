@@ -27,7 +27,7 @@ class StoreServerRequest extends FormRequest
             'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
             'ip_address' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-:\[\]]+$/'],
             'ssh_port' => 'required|integer|min:1|max:65535',
-            'ssh_username' => 'required|string|max:100',
+            'ssh_username' => $this->sshUsernameRules(),
             'auth_type' => 'required|in:password,key',
             'ssh_password' => 'nullable|required_if:auth_type,password|string',
             'ssh_private_key' => 'nullable|required_if:auth_type,key|string',

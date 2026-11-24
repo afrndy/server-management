@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\CommandTimedOutException;
+use App\Exceptions\HostKeyMismatchException;
+use App\Exceptions\SshConnectionException;
 use App\Http\Requests\StoreServerRequest;
 use App\Http\Requests\TestServerConnectionRequest;
 use App\Http\Requests\UpdateServerRequest;
@@ -13,6 +16,7 @@ use App\Services\ScanCanceller;
 use App\Services\SshService;
 use Exception;
 use Illuminate\Http\Request;
+use phpseclib4\Exception\BaseException as SshLibraryException;
 
 class ServerController extends Controller
 {
@@ -399,10 +403,17 @@ class ServerController extends Controller
                 'success' => true,
                 'output' => $output ?: '(Command executed successfully with no standard output)',
             ]);
-        } catch (Exception $e) {
+        } catch (SshConnectionException|HostKeyMismatchException|CommandTimedOutException|SshLibraryException $e) {
             return response()->json([
                 'success' => false,
                 'error' => $e->getMessage(),
+            ], 500);
+        } catch (Exception $e) {
+            report($e);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'The command could not be run because of an internal error. Details were written to the application log.',
             ], 500);
         }
     }

@@ -73,6 +73,18 @@ class Server extends Model
     ];
 
     /**
+     * The encrypted cast decrypts these on read, so they must never be serialized.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'ssh_password',
+        'ssh_private_key',
+        'ssh_key_passphrase',
+        'privilege_password',
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

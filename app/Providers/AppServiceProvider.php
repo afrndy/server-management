@@ -5,10 +5,14 @@ namespace App\Providers;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\QueueMonitor;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
@@ -32,7 +36,25 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-audit-log', fn (User $user): bool => $user->isAdmin());
 
         // Accounts here can reach root on production servers: require reasonably strong passwords.
-        Password::defaults(fn () => Password::min(10)->letters()->numbers());
+        Password::defaults(function (): Password {
+            $rule = Password::min(10)->letters()->numbers();
+
+            // Checks the Have I Been Pwned range API (only a hash prefix is sent); tests stay offline.
+            return $this->app->runningUnitTests() ? $rule : $rule->uncompromised();
+        });
+
+        // Per name and address, plus per name alone so many addresses cannot guess one account's password.
+        RateLimiter::for('login', function (Request $request): array {
+            $username = Str::lower((string) $request->input('username'));
+
+            return [
+                Limit::perMinute(5)->by('login:'.$username.'|'.$request->ip()),
+                Limit::perMinute(20)->by('login-user:'.$username),
+            ];
+        });
+
+        // SSH tests and terminal commands open connections from this host to any address an operator types.
+        RateLimiter::for('ssh', fn (Request $request): Limit => Limit::perMinute(30)->by('ssh:'.($request->user()?->id ?: $request->ip())));
 
         // Lets the Scan Activity page tell whether a queue worker is running.
         Queue::looping(fn () => app(QueueMonitor::class)->heartbeat());

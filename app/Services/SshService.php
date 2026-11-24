@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\CommandTimedOutException;
 use App\Exceptions\HostKeyMismatchException;
+use App\Exceptions\SshConnectionException;
 use App\Models\Server;
 use Carbon\Carbon;
 use Exception;
@@ -68,7 +69,7 @@ class SshService
         }
 
         if (! $authenticated) {
-            throw new Exception("SSH authentication failed for {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}. Please check username, password, or SSH private key.");
+            throw new SshConnectionException("SSH authentication failed for {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}. Please check username, password, or SSH private key.");
         }
 
         $this->trustHostKeyOnFirstUse($server, $hostKey);
@@ -137,7 +138,7 @@ class SshService
         $publicHostKey = $ssh->getServerPublicHostKey();
 
         if (! $publicHostKey) {
-            throw new Exception("Could not verify the SSH host key of {$server->ip_address}:{$server->ssh_port}.");
+            throw new SshConnectionException("Could not verify the SSH host key of {$server->ip_address}:{$server->ssh_port}.");
         }
 
         return $this->checkHostKey($server, $publicHostKey);
@@ -241,7 +242,7 @@ class SshService
     public function execute(string $command): string
     {
         if (! $this->ssh) {
-            throw new Exception('SSH session is not connected.');
+            throw new SshConnectionException('SSH session is not connected.');
         }
 
         $startedAt = now();
@@ -307,7 +308,7 @@ class SshService
         }
 
         if (! $this->ssh || ! $this->server) {
-            throw new Exception('SSH session is not connected.');
+            throw new SshConnectionException('SSH session is not connected.');
         }
 
         $user = $this->execute('id -un') ?: $this->server->ssh_username;

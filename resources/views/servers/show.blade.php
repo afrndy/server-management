@@ -1335,7 +1335,12 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
         });
     }
 
-    // Terminal runner
+    // Terminal runner. Everything shown here (command, output, error) is treated as text:
+    // error messages can contain server settings typed by other users.
+    function escapeTerminalText(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (char) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
+    }
+
     function runPreset(cmd) {
         document.getElementById('terminalInput').value = cmd;
         executeTerminalCommand();
@@ -1352,7 +1357,7 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
 
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-        output.innerHTML += `\n\n<span class="text-warning">$ ${cmd}</span>\n<span class="text-muted">Executing...</span>`;
+        output.innerHTML += `\n\n<span class="text-warning">$ ${escapeTerminalText(cmd)}</span>\n<span class="text-muted">Executing...</span>`;
         output.scrollTop = output.scrollHeight;
 
         fetch('{{ route("servers.terminal", $server) }}', {
@@ -1369,16 +1374,16 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
             btn.disabled = false;
             btn.innerHTML = '<i class="ri-play-fill align-middle"></i> Run Command';
             if (data.success) {
-                output.innerHTML = output.innerHTML.replace('<span class="text-muted">Executing...</span>', `<span class="text-light">${data.output.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>`);
+                output.innerHTML = output.innerHTML.replace('<span class="text-muted">Executing...</span>', `<span class="text-light">${escapeTerminalText(data.output)}</span>`);
             } else {
-                output.innerHTML = output.innerHTML.replace('<span class="text-muted">Executing...</span>', `<span class="text-danger">Error: ${data.error}</span>`);
+                output.innerHTML = output.innerHTML.replace('<span class="text-muted">Executing...</span>', `<span class="text-danger">Error: ${escapeTerminalText(data.error ?? data.message)}</span>`);
             }
             output.scrollTop = output.scrollHeight;
         })
         .catch(err => {
             btn.disabled = false;
             btn.innerHTML = '<i class="ri-play-fill align-middle"></i> Run Command';
-            output.innerHTML = output.innerHTML.replace('<span class="text-muted">Executing...</span>', `<span class="text-danger">Failed to connect to backend: ${err.message}</span>`);
+            output.innerHTML = output.innerHTML.replace('<span class="text-muted">Executing...</span>', `<span class="text-danger">Failed to connect to backend: ${escapeTerminalText(err.message)}</span>`);
             output.scrollTop = output.scrollHeight;
         });
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Exceptions\SshConnectionException;
 use App\Jobs\ScanServer;
 use App\Models\AuditLog;
 use App\Models\RecommendationEvent;
@@ -11,8 +12,10 @@ use App\Models\ServerScan;
 use App\Models\User;
 use App\Services\SshService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
+use RuntimeException;
 use Tests\TestCase;
 
 class ServerControllerTest extends TestCase
@@ -429,6 +432,75 @@ class ServerControllerTest extends TestCase
             'user_id' => $operator->id,
             'server_id' => $server->id,
         ]);
+    }
+
+    public function test_ssh_error_meant_for_operators_is_shown_in_the_terminal(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('connect')->once()->andThrow(new SshConnectionException('SSH authentication failed for deploy@10.0.0.5:22.'));
+        });
+
+        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])
+            ->assertServerError()
+            ->assertJsonPath('error', 'SSH authentication failed for deploy@10.0.0.5:22.');
+    }
+
+    public function test_unexpected_terminal_error_is_logged_instead_of_shown(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('connect')->once()->andThrow(new RuntimeException('SQLSTATE[HY000] internal detail at /var/www/app'));
+        });
+        Exceptions::fake();
+
+        $response = $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime']);
+
+        $response->assertServerError();
+        $this->assertStringNotContainsString('internal detail', $response->json('error'));
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    public function test_terminal_is_rate_limited_per_user(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('connect');
+            $mock->shouldReceive('execute')->andReturn('ok');
+        });
+
+        for ($request = 1; $request <= 30; $request++) {
+            $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertOk();
+        }
+
+        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertTooManyRequests();
+    }
+
+    public function test_store_rejects_markup_in_ssh_username(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $response = $this->actingAs($operator)
+            ->post(route('servers.store'), $this->storePayload(['ssh_username' => '<img src=x onerror=alert(1)>']));
+
+        $response->assertSessionHasErrors(['ssh_username' => 'The SSH username may only contain letters, numbers, dots, dashes, underscores and @.']);
+        $this->assertDatabaseCount('servers', 0);
+    }
+
+    public function test_store_accepts_common_login_name_formats(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        foreach (['deploy', 'first.last', 'svc-web_01', 'ops@corp.example', 'machine$'] as $index => $username) {
+            $this->actingAs($operator)
+                ->post(route('servers.store'), $this->storePayload(['name' => "web-{$index}", 'ssh_username' => $username]))
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->assertDatabaseCount('servers', 5);
     }
 
     public function test_update_audit_lists_changed_secrets_without_their_values(): void

@@ -111,11 +111,12 @@ return [
     |--------------------------------------------------------------------------
     |
     | Password given to the administrator accounts created by UserSeeder.
-    | Only used when those accounts do not exist yet. Change it after login.
+    | Only used when those accounts do not exist yet. There is no default:
+    | the seeder refuses to run without a password that meets the policy.
     |
     */
 
-    'admin_seed_password' => env('ADMIN_SEED_PASSWORD', 'admin'),
+    'admin_seed_password' => env('ADMIN_SEED_PASSWORD'),
 
     /*
     |--------------------------------------------------------------------------

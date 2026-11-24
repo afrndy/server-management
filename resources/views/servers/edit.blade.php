@@ -177,7 +177,7 @@
         alertBox.innerHTML = `
             <div class="alert alert-info py-2 fs-12 mb-0 d-flex align-items-center">
                 <span class="spinner-border spinner-border-sm me-2 text-info"></span>
-                <span>Connecting to <strong>${user}@${ip}:${port}</strong> via SSH...</span>
+                <span>Connecting to <strong>${escapeHtml(user)}@${escapeHtml(ip)}:${escapeHtml(port)}</strong> via SSH...</span>
             </div>
         `;
 
