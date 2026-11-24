@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use Database\Factories\ServerRecommendationFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ServerRecommendation extends Model
 {
+    /** @use HasFactory<ServerRecommendationFactory> */
     use HasFactory;
 
     protected $fillable = [
@@ -24,9 +26,15 @@ class ServerRecommendation extends Model
         'is_resolved',
     ];
 
-    protected $casts = [
-        'is_resolved' => 'boolean',
-    ];
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'is_resolved' => 'boolean',
+        ];
+    }
 
     public function server(): BelongsTo
     {

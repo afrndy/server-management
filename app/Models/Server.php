@@ -72,24 +72,30 @@ class Server extends Model
         'security_score',
     ];
 
-    protected $casts = [
-        'ssh_password' => 'encrypted',
-        'ssh_private_key' => 'encrypted',
-        'ssh_key_passphrase' => 'encrypted',
-        'privilege_password' => 'encrypted',
-        'sudo_use_ssh_password' => 'boolean',
-        'ssh_host_key_trusted_at' => 'datetime',
-        'scan_state_changed_at' => 'datetime',
-        'scan_cancel_requested_at' => 'datetime',
-        'last_scanned_at' => 'datetime',
-        'performance_score' => 'integer',
-        'security_score' => 'integer',
-        'cpu_cores' => 'integer',
-        'ram_total_mb' => 'integer',
-        'ram_used_mb' => 'integer',
-        'disk_total_gb' => 'float',
-        'disk_used_gb' => 'float',
-    ];
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'ssh_password' => 'encrypted',
+            'ssh_private_key' => 'encrypted',
+            'ssh_key_passphrase' => 'encrypted',
+            'privilege_password' => 'encrypted',
+            'sudo_use_ssh_password' => 'boolean',
+            'ssh_host_key_trusted_at' => 'datetime',
+            'scan_state_changed_at' => 'datetime',
+            'scan_cancel_requested_at' => 'datetime',
+            'last_scanned_at' => 'datetime',
+            'performance_score' => 'integer',
+            'security_score' => 'integer',
+            'cpu_cores' => 'integer',
+            'ram_total_mb' => 'integer',
+            'ram_used_mb' => 'integer',
+            'disk_total_gb' => 'float',
+            'disk_used_gb' => 'float',
+        ];
+    }
 
     public function scans(): HasMany
     {

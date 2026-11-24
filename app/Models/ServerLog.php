@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use Database\Factories\ServerLogFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ServerLog extends Model
 {
+    /** @use HasFactory<ServerLogFactory> */
     use HasFactory;
 
     protected $fillable = [
@@ -19,10 +21,16 @@ class ServerLog extends Model
         'parsed_issues',
     ];
 
-    protected $casts = [
-        'summary' => 'array',
-        'parsed_issues' => 'array',
-    ];
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'summary' => 'array',
+            'parsed_issues' => 'array',
+        ];
+    }
 
     public function server(): BelongsTo
     {
