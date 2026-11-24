@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Http\Controllers\TwoFactorChallengeController;
 use App\Models\User;
 use App\Services\TwoFactorAuthenticator;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -95,6 +96,37 @@ class TwoFactorChallengeControllerTest extends TestCase
         $this->post(route('two-factor.challenge'), ['code' => $this->currentCode()])
             ->assertRedirect(route('login'));
         $this->assertGuest();
+    }
+
+    public function test_account_is_locked_after_five_wrong_codes_even_with_a_fresh_password_login(): void
+    {
+        $this->freezeTime();
+        $user = $this->userWithTwoFactor();
+        $this->submitPassword();
+
+        for ($attempt = 1; $attempt < TwoFactorChallengeController::MAX_FAILED_CODES; $attempt++) {
+            $this->post(route('two-factor.challenge'), ['code' => '000000'])
+                ->assertSessionHasErrors(['code' => 'The authentication code is invalid.']);
+        }
+        $this->post(route('two-factor.challenge'), ['code' => '000000'])
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors(['username' => 'Too many invalid authentication codes. Try again in 15 minutes.']);
+
+        // A new password login (other session, other address) does not reset the per-account count.
+        $this->flushSession();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.20']);
+        $this->submitPassword();
+        $this->post(route('two-factor.challenge'), ['code' => $this->currentCode()])
+            ->assertRedirect(route('login'));
+
+        $this->assertGuest();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'auth.2fa_locked', 'user_id' => $user->id]);
+
+        $this->travel(TwoFactorChallengeController::LOCKOUT_SECONDS + 1)->seconds();
+        $this->submitPassword();
+        $this->post(route('two-factor.challenge'), ['code' => $this->currentCode()])
+            ->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_challenge_page_without_pending_login_redirects_to_login(): void

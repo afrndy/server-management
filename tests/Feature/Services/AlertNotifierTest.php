@@ -4,8 +4,10 @@ namespace Tests\Feature\Services;
 
 use App\Mail\ServerAlertMail;
 use App\Services\AlertNotifier;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -59,5 +61,18 @@ class AlertNotifierTest extends TestCase
         $result = app(AlertNotifier::class)->send('Anything', ['line']);
 
         $this->assertFalse($result['telegram']);
+    }
+
+    public function test_connection_error_is_logged_without_the_bot_token(): void
+    {
+        Http::fake([self::TELEGRAM_URL => fn () => throw new ConnectionException('cURL error 6: Could not resolve host for '.self::TELEGRAM_URL)]);
+        config(['monitoring.alerts.mail_to' => [], 'monitoring.alerts.telegram' => ['bot_token' => 'TEST-TOKEN', 'chat_id' => '-100123']]);
+        Log::spy();
+
+        $result = app(AlertNotifier::class)->send('Anything', ['line']);
+
+        $this->assertFalse($result['telegram']);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message): bool => str_contains($message, 'bot[redacted]/sendMessage')
+            && ! str_contains($message, 'TEST-TOKEN'));
     }
 }

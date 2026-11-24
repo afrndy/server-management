@@ -14,6 +14,13 @@ class ConfigDump
     protected const MAX_INCLUDE_DEPTH = 10;
 
     /**
+     * Characters a file path may have to be taken from a marker line. Marker lines are ordinary
+     * comments to nginx/Apache, so any config author can forge one; the paths end up in root fix
+     * commands, so anything that could carry shell syntax is refused (the line then stays content).
+     */
+    public const SAFE_PATH_PATTERN = '#^/[A-Za-z0-9._/@+-]+$#';
+
+    /**
      * @return array<string, string> file path => content, in dump order
      */
     public static function split(string $dump): array
@@ -22,7 +29,7 @@ class ConfigDump
         $current = null;
 
         foreach (preg_split('/\R/', $dump) as $line) {
-            if (preg_match('/^# configuration file (\/.+):$/', $line, $m)) {
+            if (preg_match('/^# configuration file (\/.+):$/', $line, $m) && preg_match(self::SAFE_PATH_PATTERN, $m[1])) {
                 $current = $m[1];
                 $files[$current] = '';
 

@@ -26,7 +26,7 @@ class UpdateServerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
+            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F<>]/'],
             'ip_address' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-:\[\]]+$/'],
             'ssh_port' => 'required|integer|min:1|max:65535',
             'ssh_username' => $this->sshUsernameRules(),
@@ -52,11 +52,14 @@ class UpdateServerRequest extends FormRequest
 
                 // Stored secrets must never be sent to a new host/account without being re-entered;
                 // otherwise anyone who can edit a server could redirect it and capture the saved password.
-                if ($this->targetChanged()) {
+                // Switching the login method counts too: the other method's stored secret is dropped on save.
+                if ($this->credentialsRebound()) {
                     $missingSecret = $this->input('auth_type') === 'key' ? 'ssh_private_key' : 'ssh_password';
 
                     if (empty($this->input($missingSecret))) {
-                        $validator->errors()->add($missingSecret, 'Host, port or username changed: please re-enter the SSH credentials.');
+                        $validator->errors()->add($missingSecret, $this->targetChanged()
+                            ? 'Host, port or username changed: please re-enter the SSH credentials.'
+                            : 'Login method changed: please enter the credentials for the new method.');
 
                         return;
                     }
@@ -82,6 +85,15 @@ class UpdateServerRequest extends FormRequest
         return $this->input('ip_address') !== $editedServer->ip_address
             || (int) $this->input('ssh_port') !== (int) $editedServer->ssh_port
             || $this->input('ssh_username') !== $editedServer->ssh_username;
+    }
+
+    /**
+     * The saved login secrets no longer belong to what is being submitted: another host/account,
+     * or another login method. Secrets not re-entered in this request must then be discarded.
+     */
+    public function credentialsRebound(): bool
+    {
+        return $this->targetChanged() || $this->input('auth_type') !== $this->editedServer()->auth_type;
     }
 
     protected function editedServer(): Server

@@ -7,6 +7,7 @@ use App\Jobs\ScanServer;
 use App\Models\AuditLog;
 use App\Models\RecommendationEvent;
 use App\Models\Server;
+use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
 use App\Models\User;
@@ -595,6 +596,108 @@ class ServerControllerTest extends TestCase
                 'ip_address' => '198.51.100.9',
             ]))
             ->assertOk();
+    }
+
+    public function test_moving_a_server_with_key_auth_discards_the_stored_password(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5', 'auth_type' => 'password', 'ssh_password' => 'stored-pass']);
+
+        $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, [
+                'ip_address' => '198.51.100.9',
+                'auth_type' => 'key',
+                'ssh_private_key' => 'attacker-key',
+            ]))
+            ->assertSessionHasNoErrors();
+
+        $server->refresh();
+        $this->assertSame('198.51.100.9', $server->ip_address);
+        $this->assertNull($server->ssh_password);
+    }
+
+    public function test_switching_login_method_requires_the_new_methods_secret(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['auth_type' => 'key', 'ssh_private_key' => 'stored-key', 'ssh_password' => 'old-pass']);
+
+        $response = $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['auth_type' => 'password']));
+
+        $response->assertSessionHasErrors(['ssh_password' => 'Login method changed: please enter the credentials for the new method.']);
+        $this->assertSame('key', $server->fresh()->auth_type);
+    }
+
+    public function test_switching_login_method_drops_the_other_methods_stored_secret(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['auth_type' => 'password', 'ssh_password' => 'stored-pass']);
+
+        $this->actingAs($operator)
+            ->put(route('servers.update', $server), $this->updatePayload($server, ['auth_type' => 'key', 'ssh_private_key' => 'new-key']))
+            ->assertSessionHasNoErrors();
+
+        $server->refresh();
+        $this->assertSame('new-key', $server->ssh_private_key);
+        $this->assertNull($server->ssh_password);
+    }
+
+    public function test_connection_test_does_not_offer_a_stored_password_to_a_key_auth_server(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create(['ip_address' => '10.0.0.5', 'auth_type' => 'key', 'ssh_private_key' => 'stored-key', 'ssh_password' => 'leftover-pass']);
+        $this->mock(SshService::class)->shouldReceive('testCredentials')->once()
+            ->withArgs(fn (array $params): bool => empty($params['ssh_password']) && empty($params['ssh_private_key']))
+            ->andReturn(['success' => false, 'message' => 'auth failed']);
+
+        $this->actingAs($operator)
+            ->postJson(route('servers.test-raw-connection'), $this->updatePayload($server, ['server_id' => $server->id, 'auth_type' => 'password']))
+            ->assertOk();
+    }
+
+    public function test_failed_server_form_does_not_put_credentials_into_the_session(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $this->actingAs($operator)
+            ->post(route('servers.store'), $this->storePayload([
+                'auth_type' => 'key',
+                'ssh_private_key' => 'PRIVATE-KEY-MATERIAL',
+                'ssh_key_passphrase' => 'key-passphrase',
+                'privilege_mode' => 'su',
+            ]))
+            ->assertSessionHasErrors('privilege_password');
+
+        $this->assertSame('web-01', session()->getOldInput('name'));
+        foreach (['ssh_password', 'ssh_private_key', 'ssh_key_passphrase', 'privilege_password'] as $secretField) {
+            $this->assertNull(session()->getOldInput($secretField), "{$secretField} was flashed to the session");
+        }
+    }
+
+    public function test_store_rejects_angle_brackets_in_server_name(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+
+        $this->actingAs($operator)
+            ->post(route('servers.store'), $this->storePayload(['name' => 'Web01<img src=x onerror=alert(1)>']))
+            ->assertSessionHasErrors(['name' => 'The name field format is invalid.']);
+    }
+
+    public function test_raw_log_text_is_hidden_from_viewers(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+        ServerLog::factory()->for($server)->create(['log_type' => 'auth', 'raw_tail' => 'sudo: COMMAND=/usr/bin/visible-only-to-operators']);
+
+        $this->actingAs($viewer)->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertDontSee('visible-only-to-operators')
+            ->assertSee('The raw log text is shown to operators and admins only.');
+
+        $this->actingAs($operator)->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertSee('visible-only-to-operators');
     }
 
     public function test_update_with_blank_secret_fields_keeps_stored_key_and_passphrase(): void

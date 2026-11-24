@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\Finding;
 use App\Services\ConfigAudit\ScanFacts;
+use App\Services\PrivilegedCommandRunner;
 
 /**
  * Every public site should have HTTPS, and its plain-HTTP twin should redirect to it.
@@ -66,7 +67,7 @@ class HttpsEnforcement extends WebServerCheck
                 'HTTP only: '.self::summarize($domains, 3),
                 "Let's Encrypt certificate + redirect to HTTPS",
                 'Encrypts all traffic, protects session cookies and removes the "Not secure" browser warning.',
-                "{$package}\ncertbot --{$plugin} --redirect -d ".implode(' -d ', array_slice($domains, 0, 10)),
+                "{$package}\ncertbot --{$plugin} --redirect -d ".implode(' -d ', array_map(PrivilegedCommandRunner::quote(...), array_slice($domains, 0, 10))),
             ));
         }
 
@@ -81,7 +82,7 @@ class HttpsEnforcement extends WebServerCheck
                 'HTTP serves content',
                 $this->server === 'nginx' ? 'return 301 https://$host$request_uri;' : 'Redirect permanent / https://example.com/',
                 'Ensures every visitor ends up on the encrypted site.',
-                "certbot --{$plugin} --redirect -d ".implode(' -d ', array_slice($domains, 0, 10)),
+                "certbot --{$plugin} --redirect -d ".implode(' -d ', array_map(PrivilegedCommandRunner::quote(...), array_slice($domains, 0, 10))),
             ));
         }
 

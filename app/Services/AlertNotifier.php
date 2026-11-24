@@ -86,10 +86,20 @@ class AlertNotifier
 
             return true;
         } catch (Throwable $e) {
-            Log::warning('Alert Telegram message failed: '.$e->getMessage());
+            Log::warning('Alert Telegram message failed: '.$this->withoutBotToken($e->getMessage()));
 
             return false;
         }
+    }
+
+    /**
+     * Transport errors quote the request URL, and the bot token is part of its path.
+     */
+    protected function withoutBotToken(string $message): string
+    {
+        $token = (string) config('monitoring.alerts.telegram.bot_token');
+
+        return $token === '' ? $message : str_replace($token, '[redacted]', $message);
     }
 
     /**

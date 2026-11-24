@@ -39,10 +39,10 @@ class TlsProtocols extends WebServerCheck
         $implicit = array_filter($weak, fn (array $vhost): bool => empty($vhost['tls_protocols_explicit'])) !== [];
 
         $fix = $this->server === 'nginx'
-            ? "sed -i -E 's/^([[:space:]]*)ssl_protocols[[:space:]]+[^;]+;/\\1ssl_protocols TLSv1.2 TLSv1.3;/' /etc/nginx/nginx.conf ".implode(' ', $files)
+            ? "sed -i -E 's/^([[:space:]]*)ssl_protocols[[:space:]]+[^;]+;/\\1ssl_protocols TLSv1.2 TLSv1.3;/' /etc/nginx/nginx.conf ".self::shellWords($files)
                 .($implicit ? "; grep -qE '^[[:space:]]*ssl_protocols' /etc/nginx/nginx.conf || sed -i -E 's/^([[:space:]]*)http[[:space:]]*\\{/&\\n\\1    ssl_protocols TLSv1.2 TLSv1.3;/' /etc/nginx/nginx.conf" : '')
                 .' && '.$facts->reloadCommand('nginx')
-            : "sed -i -E 's/^([[:space:]]*)SSLProtocol[[:space:]].*/\\1SSLProtocol -all +TLSv1.2 +TLSv1.3/I' ".implode(' ', $files).' && '.$facts->apacheDropInCommand(['SSLProtocol' => '-all +TLSv1.2 +TLSv1.3']);
+            : "sed -i -E 's/^([[:space:]]*)SSLProtocol[[:space:]].*/\\1SSLProtocol -all +TLSv1.2 +TLSv1.3/I' ".self::shellWords($files).' && '.$facts->apacheDropInCommand(['SSLProtocol' => '-all +TLSv1.2 +TLSv1.3']);
 
         return $this->failed('warning', 10, implode('/', $protocols).' allowed on: '.self::summarize($names).'.', $this->recommendation(
             $this->server,

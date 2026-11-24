@@ -9,23 +9,30 @@ use phpseclib4\Net\SSH2;
  *
  * The password is typed into the prompt over a PTY (never placed on the command
  * line), so it does not show up in `ps`, shell history or sudo's command log.
+ *
+ * Command output can contain text other people control (log lines, user names), so the
+ * prompt is never searched for in it: the elevated command first prints a random marker,
+ * only text before that marker can be a prompt, and everything after it is read to the end
+ * of the channel. The sudo prompt is random per call as well.
+ *
+ * su/sudo are started through /usr/bin/env with a clean environment, so shell functions or
+ * aliases of the login account cannot stand in for them. This does not help against a login
+ * account that controls the whole session (a forced command= in authorized_keys or a hostile
+ * shell rc file): with the su and sudo-password methods that account can still capture the
+ * password. Direct root key login or NOPASSWD sudo avoids typing a password at all.
  */
 class PrivilegedCommandRunner
 {
-    /**
-     * Unique sudo prompt so it cannot be confused with command output.
-     */
-    public const SUDO_PROMPT = '[server-mgmt] sudo password:';
+    public const SUDO_PROMPT_PREFIX = '[server-mgmt ';
+
+    public const MARKER_PREFIX = '@@server-mgmt-start-';
 
     /**
      * su prompts through PAM; LC_ALL=C keeps it in English ("Password: ").
      */
-    protected const SU_PROMPT_REGEX = '/[Pp]assword: ?$/';
+    protected const SU_PROMPT_REGEX = '[Pp]assword: ?$';
 
-    /**
-     * Output fragments meaning the elevation itself was refused.
-     */
-    protected const AUTH_FAILURE_REGEX = '/(su: (Authentication failure|incorrect password|Sorry)|sudo: a password is required|sudo: \d+ incorrect password attempts?|is not in the sudoers file|is not allowed to run sudo|may not run sudo)/i';
+    protected const CLEAN_ENVIRONMENT = '/usr/bin/env -i LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
     /**
      * @param  'sudo'|'su'  $method
@@ -33,36 +40,34 @@ class PrivilegedCommandRunner
      */
     public function run(SSH2 $ssh, string $method, string $command, ?string $password): array
     {
+        $marker = self::MARKER_PREFIX.$this->nonce();
+        $sudoPrompt = self::SUDO_PROMPT_PREFIX.$this->nonce().'] sudo password:';
+
         $ssh->enablePTY();
 
         try {
-            $ssh->exec($this->wrap($method, $command, $password !== null));
+            $ssh->exec($this->wrap($method, $command, $password !== null, $sudoPrompt, $marker));
 
-            $output = $this->readUntilPromptOrExit($ssh, $method);
+            $head = $this->readUntilPromptOrMarker($ssh, $method, $sudoPrompt, $marker);
 
-            if ($this->endsWithPrompt($output, $method)) {
-                if ($password === null) {
+            if (! str_contains($head, $marker)) {
+                if ($password === null || ! $this->endsWithPrompt($head, $method, $sudoPrompt)) {
                     return ['output' => '', 'authenticated' => false];
                 }
 
                 $ssh->write($password."\n", SSH2::CHANNEL_EXEC);
-                $output = $this->readUntilPromptOrExit($ssh, $method);
+                $head = $this->readUntilPromptOrMarker($ssh, $method, $sudoPrompt, $marker);
 
-                // Prompted again: the password was wrong.
-                if ($this->endsWithPrompt($output, $method)) {
+                // Prompted again, or refused before the command started: the password was not accepted.
+                if (! str_contains($head, $marker)) {
                     return ['output' => '', 'authenticated' => false];
                 }
-
-                $output = $this->stripPromptRemainder($output);
             }
 
-            $output = $this->clean($output, $password);
+            $body = substr($head, strpos($head, $marker) + strlen($marker));
+            $rest = $ssh->read('', SSH2::READ_SIMPLE, SSH2::CHANNEL_EXEC);
 
-            if (preg_match(self::AUTH_FAILURE_REGEX, $output)) {
-                return ['output' => $output, 'authenticated' => false];
-            }
-
-            return ['output' => $output, 'authenticated' => true];
+            return ['output' => $this->clean($body.(is_string($rest) ? $rest : ''), $password), 'authenticated' => true];
         } finally {
             $ssh->disablePTY();
         }
@@ -76,54 +81,48 @@ class PrivilegedCommandRunner
         return "'".str_replace("'", "'\\''", $text)."'";
     }
 
+    protected function nonce(): string
+    {
+        return bin2hex(random_bytes(8));
+    }
+
     /**
      * Build the remote command line. Command output is piped through cat so the
      * command itself does not see a terminal (no pagers, colours or truncation).
      */
-    protected function wrap(string $method, string $command, bool $hasPassword): string
+    protected function wrap(string $method, string $command, bool $hasPassword, string $sudoPrompt, string $marker): string
     {
-        $inner = self::quote($command);
+        $inner = self::quote("echo {$marker}; {$command}");
 
         if ($method === 'su') {
-            return "LC_ALL=C su root -c {$inner} 2>&1 | cat";
+            return self::CLEAN_ENVIRONMENT." su root -c {$inner} 2>&1 | cat";
         }
 
         $sudoOptions = $hasPassword
-            ? '-p '.self::quote(self::SUDO_PROMPT)
+            ? '-p '.self::quote($sudoPrompt)
             : '-n';
 
-        return "LC_ALL=C sudo {$sudoOptions} -- sh -c {$inner} 2>&1 | cat";
+        return self::CLEAN_ENVIRONMENT." sudo {$sudoOptions} -- sh -c {$inner} 2>&1 | cat";
     }
 
-    protected function readUntilPromptOrExit(SSH2 $ssh, string $method): string
+    /**
+     * Reads until the start marker or a prompt (whichever comes first), or the end of the channel.
+     */
+    protected function readUntilPromptOrMarker(SSH2 $ssh, string $method, string $sudoPrompt, string $marker): string
     {
-        $result = $method === 'su'
-            ? $ssh->read(self::SU_PROMPT_REGEX, SSH2::READ_REGEX, SSH2::CHANNEL_EXEC)
-            : $ssh->read(self::SUDO_PROMPT, SSH2::READ_SIMPLE, SSH2::CHANNEL_EXEC);
+        $prompt = $method === 'su' ? self::SU_PROMPT_REGEX : preg_quote($sudoPrompt, '/');
+        $result = $ssh->read('/'.preg_quote($marker, '/').'|'.$prompt.'/', SSH2::READ_REGEX, SSH2::CHANNEL_EXEC);
 
         return is_string($result) ? $result : '';
     }
 
-    protected function endsWithPrompt(string $output, string $method): bool
+    protected function endsWithPrompt(string $output, string $method, string $sudoPrompt): bool
     {
         $trimmed = rtrim($output, "\r\n");
 
         return $method === 'su'
-            ? (bool) preg_match(self::SU_PROMPT_REGEX, $trimmed)
-            : str_ends_with($trimmed, self::SUDO_PROMPT);
-    }
-
-    /**
-     * Drop what is left of the prompt line after the password was typed.
-     *
-     * sudo-rs (Ubuntu 26.04) wraps a custom prompt as "[sudo: <prompt>] Password: ", prints an
-     * asterisk per typed character and erases them with backspaces. Reading stops right after our
-     * prompt text, so "] Password: ****\b \b..." would otherwise lead every command's output.
-     * Only a line made of prompt text, asterisks, spaces and backspaces is removed.
-     */
-    protected function stripPromptRemainder(string $output): string
-    {
-        return (string) preg_replace('/\A(?:[^\n]*[Pp]assword: ?)?[ *\x08]*\r?\n/', '', $output, 1);
+            ? (bool) preg_match('/'.self::SU_PROMPT_REGEX.'/', $trimmed)
+            : str_ends_with($trimmed, $sudoPrompt);
     }
 
     protected function clean(string $output, ?string $password): string

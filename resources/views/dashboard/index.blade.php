@@ -442,6 +442,8 @@
             const serverNames = @json($servers->pluck('name'));
             const perfScores = @json($servers->pluck('performance_score'));
             const secScores = @json($servers->pluck('security_score'));
+            // ApexCharts writes tooltip titles with innerHTML; server names are typed by operators.
+            const escapeChartText = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
 
             const comparisonOptions = {
                 series: [{
@@ -468,6 +470,7 @@
                 colors: ['#0ab39c', '#405189'],
                 xaxis: {
                     categories: serverNames,
+                    tooltip: { formatter: escapeChartText },
                 },
                 yaxis: {
                     title: { text: 'Score (0 - 100)' },
@@ -475,6 +478,7 @@
                 },
                 fill: { opacity: 1 },
                 tooltip: {
+                    x: { formatter: escapeChartText },
                     y: {
                         formatter: function (val) {
                             return val + " / 100";

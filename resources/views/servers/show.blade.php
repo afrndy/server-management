@@ -1142,7 +1142,8 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                                     @endforeach
                                 @endif
 
-                                <!-- Raw Tail Log Box -->
+                                <!-- Raw Tail Log Box: root-only log text, so not for read-only accounts -->
+                                @can('manage-servers')
                                 <div>
                                     <div class="d-flex justify-content-between align-items-center mb-1">
                                         <span class="fs-11 fw-semibold text-muted text-uppercase"><i class="ri-file-text-line"></i> Raw Log Tail Output:</span>
@@ -1154,6 +1155,9 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                                         <pre class="mb-0 text-light fs-11" style="white-space: pre-wrap;">{{ $log->raw_tail ?: '(Log is empty or no messages have been recorded yet)' }}</pre>
                                     </div>
                                 </div>
+                                @else
+                                <p class="text-muted fs-12 mb-0"><i class="ri-lock-line me-1"></i> The raw log text is shown to operators and admins only.</p>
+                                @endcan
                             </div>
                         @empty
                             <div class="text-center py-4 text-muted">

@@ -20,6 +20,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // A failed form would otherwise copy these into the (unencrypted) session as old input.
+        $exceptions->dontFlash(['ssh_password', 'ssh_private_key', 'ssh_key_passphrase', 'privilege_password']);
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

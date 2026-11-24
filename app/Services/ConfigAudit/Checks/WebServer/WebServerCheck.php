@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\ScanFacts;
+use App\Services\PrivilegedCommandRunner;
 
 /**
  * Base for rules that work the same on Nginx and Apache, using the shared vhost shape
@@ -43,17 +44,30 @@ abstract class WebServerCheck extends ConfigCheck
     }
 
     /**
-     * Real host names of a vhost (catch-all, localhost and IP addresses excluded).
+     * A DNS host name, optionally with a leading wildcard label. Names come from the scanned
+     * server's config and are put into fix commands, so anything else is not treated as a site.
+     */
+    public const HOST_NAME_PATTERN = '/^(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9-]{1,63})*$/';
+
+    /**
+     * Real host names of a vhost (catch-all, localhost, IP addresses and non-DNS names excluded).
      *
      * @return array<int, string>
      */
     protected function publicNames(array $vhost): array
     {
         return array_values(array_filter((array) ($vhost['names'] ?? []), fn (string $name): bool => $name !== '_'
-            && $name !== ''
             && ! str_contains($name, 'localhost')
-            && ! str_starts_with($name, '~')
-            && filter_var($name, FILTER_VALIDATE_IP) === false));
+            && filter_var($name, FILTER_VALIDATE_IP) === false
+            && preg_match(self::HOST_NAME_PATTERN, $name) === 1));
+    }
+
+    /**
+     * @param  array<int, string>  $words
+     */
+    protected static function shellWords(array $words): string
+    {
+        return implode(' ', array_map(PrivilegedCommandRunner::quote(...), $words));
     }
 
     protected function vhostLabel(array $vhost): string

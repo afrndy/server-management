@@ -32,9 +32,14 @@ class PhpRuntimeParser
         $keys = implode('|', array_map(fn (string $key): string => str_replace('.', '[.]', $key), self::INI_KEYS));
 
         // "maste[r]" keeps pgrep from matching this very shell, whose command line contains the pattern.
+        // The binary found here is run as root, and any user can name a process "php-fpm: master":
+        // only a root-owned process counts, a deleted executable is not trusted, and the file and its
+        // directory must be root-owned and not group/world-writable. Otherwise the fixed list below is used.
         return implode("\n", [
-            'p=$(pgrep -o -f "php-fpm: maste[r]" 2>/dev/null); b=""',
-            '[ -n "$p" ] && b=$(readlink -f /proc/$p/exe 2>/dev/null | sed "s/ (deleted)$//")',
+            'p=$(pgrep -u root -o -f "php-fpm: maste[r]" 2>/dev/null); b=""',
+            '[ -n "$p" ] && b=$(readlink -f /proc/$p/exe 2>/dev/null)',
+            'case "$b" in *" (deleted)") b="" ;; esac',
+            '[ -n "$b" ] && [ -n "$(find "$b" "${b%/*}" -maxdepth 0 \( ! -user root -o -perm /022 \) 2>/dev/null)" ] && b=""',
             '[ -z "$b" ] && b=$(ls -1 /usr/sbin/php-fpm* /usr/sbin/php*-fpm 2>/dev/null | sort -V | tail -n 1)',
             'case "$b" in */php-fpm*|*/php*-fpm) ;; *) b="" ;; esac',
             'if [ -n "$b" ]; then',

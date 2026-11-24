@@ -190,14 +190,29 @@ class ServerLogAnalyzerService
      */
     public function redactSecrets(string $text): string
     {
-        return (string) preg_replace(
-            [
-                "/\\b(PASSWORD|IDENTIFIED\\s+(?:WITH\\s+\\S+\\s+)?BY)(\\s+)('[^']*'|\"[^\"]*\")/i",
-                '/\\b(password|passwd|pwd|requirepass)(\\s*[=:]\\s*)("[^"]*"|\'[^\']*\'|[^\\s;,&)]+)/i',
-            ],
-            ['$1$2<redacted>', '$1$2<redacted>'],
-            $text
-        );
+        $patterns = [
+            // SQL statements: PASSWORD '...', IDENTIFIED [WITH plugin] BY '...'
+            "/\\b(PASSWORD|IDENTIFIED\\s+(?:WITH\\s+\\S+\\s+)?BY)(\\s+)('[^']*'|\"[^\"]*\")/i" => '$1$2<redacted>',
+            // sudo log lines: keep the program, drop its arguments (they often carry credentials)
+            '/\\b(COMMAND=\\S+)[ \\t][^\\n]*/' => '$1 <arguments redacted>',
+            // mysql -uroot -pS3cret, mysqldump ... -pS3cret
+            '/\\b((?:mysql|mysqldump|mysqladmin|mariadb)\\S*\\b[^\\n]*?\\s-p)(?!\\s)\\S+/i' => '$1<redacted>',
+            // --password S3cret / --password=S3cret
+            '/(--password[= ]+)[^\\s;,&)]+/i' => '$1<redacted>',
+            // curl -u user:pass
+            '/(\\s-u\\s*[^\\s:]+:)\\S+/' => '$1<redacted>',
+            // scheme://user:pass@host
+            '/(:\\/\\/[^\\s:\\/@]+:)[^\\s@\\/]+@/' => '$1<redacted>@',
+            // Authorization headers
+            '/(Authorization:\\s*(?:Bearer|Basic|Token)\\s+)\\S+/i' => '$1<redacted>',
+            // tokens in query strings and reset links
+            '/([?&](?:token|api_key|apikey|access_token|refresh_token|key|secret|signature|sig|code|password|auth|session|sid)=)[^&\\s"\']+/i' => '$1<redacted>',
+            '/(\\/(?:reset-password|password\\/reset|password-reset)\\/)[^\\s\\/?"\']+/i' => '$1<redacted>',
+            // password=..., passwd: ..., requirepass ...
+            '/\\b(password|passwd|pwd|requirepass)(\\s*[=:]\\s*)("[^"]*"|\'[^\']*\'|[^\\s;,&)]+)/i' => '$1$2<redacted>',
+        ];
+
+        return (string) preg_replace(array_keys($patterns), array_values($patterns), $text);
     }
 
     /**

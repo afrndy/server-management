@@ -22,6 +22,16 @@ class ServerLogAnalyzerServiceTest extends TestCase
     #[TestWith(["ALTER USER 'app'@'%' IDENTIFIED BY 'S3cret!'", "ALTER USER 'app'@'%' IDENTIFIED BY <redacted>"])]
     #[TestWith(['dsn host=db password=S3cret! dbname=app', 'dsn host=db password=<redacted> dbname=app'])]
     #[TestWith(['Accepted password for root from 203.0.113.7 port 22', 'Accepted password for root from 203.0.113.7 port 22'])]
+    #[TestWith(['sudo:  admin : TTY=pts/0 ; PWD=/home/admin ; USER=root ; COMMAND=/usr/bin/mysql -uroot -pS3cr3t', 'sudo:  admin : TTY=pts/0 ; PWD=<redacted> ; USER=root ; COMMAND=/usr/bin/mysql <arguments redacted>'])]
+    #[TestWith(['sudo:  admin : USER=root ; COMMAND=/usr/bin/apt', 'sudo:  admin : USER=root ; COMMAND=/usr/bin/apt'])]
+    #[TestWith(['CRON[42]: (root) CMD (mysqldump -uroot -pS3cr3t app > /backup/app.sql)', 'CRON[42]: (root) CMD (mysqldump -uroot -p<redacted> app > /backup/app.sql)'])]
+    #[TestWith(['mysqladmin --password S3cr3t status', 'mysqladmin --password <redacted> status'])]
+    #[TestWith(['"GET /api/orders?page=2&token=abc123 HTTP/1.1" 200', '"GET /api/orders?page=2&token=<redacted> HTTP/1.1" 200'])]
+    #[TestWith(['"GET /reset-password/9f8e7d6c HTTP/1.1" 200', '"GET /reset-password/<redacted> HTTP/1.1" 200'])]
+    #[TestWith(['Authorization: Bearer eyJhbGciOiJIUzI1NiJ9', 'Authorization: Bearer <redacted>'])]
+    #[TestWith(['curl -u deploy:Hunter2 https://ci.example', 'curl -u deploy:<redacted> https://ci.example'])]
+    #[TestWith(['pull https://bot:S3cr3t@registry.example/v2', 'pull https://bot:<redacted>@registry.example/v2'])]
+    #[TestWith(['mkdir -p /var/www/app', 'mkdir -p /var/www/app'])]
     public function test_passwords_in_log_lines_are_redacted(string $line, string $expected): void
     {
         $this->assertSame($expected, (new ServerLogAnalyzerService)->redactSecrets($line));

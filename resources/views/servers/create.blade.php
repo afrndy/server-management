@@ -95,14 +95,14 @@
                         <!-- Key Field -->
                         <div id="key_section" class="mb-3" style="display: none;">
                             <label class="form-label fw-semibold">SSH Private Key (OpenSSH / PEM)</label>
-                            <textarea name="ssh_private_key" rows="6" class="form-control font-monospace fs-12 @error('ssh_private_key') is-invalid @enderror" placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ... -----END OPENSSH PRIVATE KEY-----">{{ old('ssh_private_key') }}</textarea>
+                            <textarea name="ssh_private_key" rows="6" class="form-control font-monospace fs-12 @error('ssh_private_key') is-invalid @enderror" placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ... -----END OPENSSH PRIVATE KEY-----"></textarea>
                             @error('ssh_private_key')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
 
                             <div class="mt-2">
                                 <label class="form-label fw-semibold fs-13">Private Key Passphrase (Optional, if key is encrypted)</label>
-                                <input type="password" name="ssh_key_passphrase" class="form-control" placeholder="Leave empty if no passphrase" value="{{ old('ssh_key_passphrase') }}">
+                                <input type="password" name="ssh_key_passphrase" class="form-control" placeholder="Leave empty if no passphrase">
                             </div>
                         </div>
 

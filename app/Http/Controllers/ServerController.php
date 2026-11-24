@@ -115,13 +115,20 @@ class ServerController extends Controller
             $validated['ssh_key_passphrase'] = $validated['ssh_key_passphrase'] ?? null;
         }
 
-        // Otherwise don't overwrite stored secrets when their fields are left blank during edit
+        // Blank secret fields keep the stored value, unless the credentials now point at another
+        // host/account or login method: then a secret that was not re-entered is discarded, so it can
+        // never be sent anywhere it was not typed in for.
+        $credentialsRebound = $request->credentialsRebound();
         foreach (['ssh_password', 'ssh_private_key', 'ssh_key_passphrase'] as $secretField) {
             if ($secretField === 'ssh_key_passphrase' && $replacesPrivateKey) {
                 continue;
             }
             if (empty($validated[$secretField])) {
-                unset($validated[$secretField]);
+                if ($credentialsRebound) {
+                    $validated[$secretField] = null;
+                } else {
+                    unset($validated[$secretField]);
+                }
             }
         }
 
@@ -268,6 +275,12 @@ class ServerController extends Controller
         // Same target: hold the test to the already trusted host key as well.
         $params['ssh_host_key_algorithm'] = $server->ssh_host_key_algorithm;
         $params['ssh_host_key_fingerprint'] = $server->ssh_host_key_fingerprint;
+
+        // Only the secret of the login method the server is saved with: a stored password is never
+        // offered to a test that claims password auth for a server saved with key auth, or the other way round.
+        if ($params['auth_type'] !== $server->auth_type) {
+            return $params;
+        }
 
         if (empty($params['ssh_password'])) {
             $params['ssh_password'] = $server->ssh_password;
