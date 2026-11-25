@@ -49,7 +49,7 @@ class ScanServerTest extends TestCase
         $server = Server::factory()->create();
         $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->andThrow(new Exception('Connection timed out')));
 
-        ScanServer::dispatchSync($server, null, 'scheduled');
+        ScanServer::dispatchSync($server, null, 'initial');
 
         $log = AuditLog::sole();
         $this->assertSame('server.scan_failed', $log->action);

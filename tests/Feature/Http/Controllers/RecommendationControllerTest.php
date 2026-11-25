@@ -124,6 +124,16 @@ class RecommendationControllerTest extends TestCase
             ->assertDontSee('javascript:alert(1)', false);
     }
 
+    public function test_index_pagination_uses_bootstrap_markup(): void
+    {
+        ServerRecommendation::factory()->count(16)->create();
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('recommendations.index'))
+            ->assertOk()
+            ->assertSee('<ul class="pagination">', false)
+            ->assertDontSee('<svg class="w-5 h-5"', false);
+    }
+
     public function test_remediation_script_leaves_out_fixed_and_accepted_findings(): void
     {
         $operator = User::factory()->role('operator')->create();

@@ -4,22 +4,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Scheduled Scans
-    |--------------------------------------------------------------------------
-    |
-    | Every server is scanned automatically on this cron schedule (requires
-    | `php artisan schedule:work` and `php artisan queue:work`; start-app.bat
-    | launches both).
-    |
-    */
-
-    'scheduled_scans' => [
-        'enabled' => (bool) env('SCHEDULED_SCANS_ENABLED', true),
-        'cron' => env('SCHEDULED_SCANS_CRON', '0 2 * * *'),
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
     | Database Scanning
     |--------------------------------------------------------------------------
     |

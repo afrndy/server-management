@@ -125,7 +125,7 @@ The repository ships a production stack in `compose.yaml`:
 | `web` | Caddy. Serves `public/`, passes PHP requests to `app`, and gets a Let's Encrypt certificate when you give it a domain name |
 | `app` | PHP 8.3 FPM running the Laravel application |
 | `queue` | `php artisan queue:work`: runs the scans (without it, scans stay *Queued*) |
-| `scheduler` | `php artisan schedule:work`: nightly scans, alerts and history pruning |
+| `scheduler` | `php artisan schedule:work`: daily pruning of old scan history (scans are only started by hand) |
 | `mysql` | MySQL 8.4. Not published outside the Docker network |
 | `migrate` | Runs `php artisan migrate --force` on every start, then exits. The other app containers wait for it |
 

@@ -8,10 +8,5 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-if (config('monitoring.scheduled_scans.enabled')) {
-    Schedule::command('servers:scan-all')
-        ->cron(config('monitoring.scheduled_scans.cron'))
-        ->withoutOverlapping();
-}
-
+// Scans are started by hand only; the scheduler just prunes old scan history.
 Schedule::command('scans:prune')->dailyAt('03:30');

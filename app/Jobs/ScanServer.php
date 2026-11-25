@@ -39,7 +39,7 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
     public int $uniqueFor = 900;
 
     /**
-     * @param  'manual'|'scheduled'|'initial'  $trigger
+     * @param  'manual'|'initial'  $trigger
      */
     public function __construct(
         public Server $server,

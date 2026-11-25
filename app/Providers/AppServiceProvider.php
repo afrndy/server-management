@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\QueueMonitor;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,6 +31,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // The UI is Bootstrap 5; Laravel's default pagination markup is Tailwind and renders unstyled.
+        Paginator::useBootstrapFive();
+
         Gate::define('manage-servers', fn (User $user): bool => $user->canManageServers());
         Gate::define('manage-users', fn (User $user): bool => $user->isAdmin());
         Gate::define('reset-host-keys', fn (User $user): bool => $user->isAdmin());
