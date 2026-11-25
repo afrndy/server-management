@@ -81,6 +81,22 @@ class RecommendationEngineService
             }
         }
 
+        $diskPercent = ServerScoringService::diskPercent($sys);
+        if ($diskPercent !== null && $diskPercent > ServerScoringService::DISK_WARNING_PERCENT) {
+            $isCritical = $diskPercent > ServerScoringService::DISK_CRITICAL_PERCENT;
+            $recommendations[] = [
+                'category' => 'resource',
+                'severity' => $isCritical ? 'critical' : 'warning',
+                'title' => "Free Up Disk Space on / ({$diskPercent}% Used)",
+                'description' => 'The root filesystem is '.$diskPercent.'% full ('.($sys['disk_used_gb'] ?? '?').' of '.($sys['disk_total_gb'] ?? '?').' GB). When it fills up, databases stop writing, logs are lost and services fail to start.',
+                'current_value' => "{$diskPercent}% used",
+                'recommended_value' => 'Below '.ServerScoringService::DISK_WARNING_PERCENT.'% used',
+                'impact' => 'Keeps the database, logs and uploads writable, so the server does not stop when the disk fills.',
+                'fix_command' => "df -h /; du -xh / --max-depth=2 2>/dev/null | sort -rh | head -n 20; journalctl --disk-usage\n"
+                    .'# Common cleanups, check first: journalctl --vacuum-size=200M; '.($isRhel ? 'dnf clean all' : 'apt-get clean').'; old backups and rotated logs in /var/log',
+            ];
+        }
+
         // 2. Web server & PHP configuration rules (one class per rule, see ConfigAuditor)
         $facts = new ScanFacts($sys, $nginx, $apache, $php, $scan->database_config ?? [], $scan->hardening_config ?? []);
         foreach ($this->configAuditor->run($facts) as $finding) {
@@ -419,8 +435,30 @@ class RecommendationEngineService
     }
 
     /**
-     * Update findings in place instead of recreating them, so a "resolved" mark
-     * survives rescans. Findings no longer detected are removed.
+     * A finding this scan still detects goes back to open when it was marked fixed (the fix did not work)
+     * or when its accepted exception reached the review date.
+     *
+     * Log alerts stay fixed: they keep firing while the incident is in the recent log lines, even after the cause is gone.
+     */
+    protected function reopenIfNeeded(ServerRecommendation $recommendation): void
+    {
+        $event = match (true) {
+            $recommendation->status === ServerRecommendation::Fixed && $recommendation->category !== 'log_issue' => RecommendationEvent::Redetected,
+            $recommendation->isExceptionDue() => RecommendationEvent::ExceptionExpired,
+            default => null,
+        };
+
+        if ($event === null) {
+            return;
+        }
+
+        $recommendation->update(['status' => ServerRecommendation::Open, 'exception_reason' => null, 'review_at' => null]);
+        RecommendationEvent::record($recommendation, $event);
+    }
+
+    /**
+     * Update findings in place instead of recreating them, so a fixed or accepted mark
+     * survives rescans (see reopenIfNeeded). Findings no longer detected are removed.
      *
      * @param  array<int, array<string, mixed>>  $recommendations
      * @return array<int, ServerRecommendation>
@@ -452,9 +490,10 @@ class RecommendationEngineService
 
                 if ($current = $existing->pull($key)) {
                     $current->update($attributes);
+                    $this->reopenIfNeeded($current);
                     $saved[] = $current;
                 } else {
-                    $saved[] = ServerRecommendation::create($attributes + ['is_resolved' => false]);
+                    $saved[] = ServerRecommendation::create($attributes);
                 }
             }
 

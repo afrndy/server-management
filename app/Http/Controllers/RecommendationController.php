@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\UpdateRecommendationStatusRequest;
 use App\Models\RecommendationEvent;
 use App\Models\Server;
 use App\Models\ServerRecommendation;
 use App\Services\AuditLogger;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class RecommendationController extends Controller
@@ -26,14 +28,15 @@ class RecommendationController extends Controller
             $query->where('severity', $request->severity);
         }
 
-        if ($request->filled('status')) {
-            if ($request->status === 'resolved') {
-                $query->where('is_resolved', true);
-            } elseif ($request->status === 'unresolved') {
-                $query->where('is_resolved', false);
-            }
-        } else {
-            $query->where('is_resolved', false);
+        // "unresolved" and "resolved" are the filter values of older bookmarks.
+        $status = match ($request->input('status', ServerRecommendation::Open)) {
+            'unresolved' => ServerRecommendation::Open,
+            'resolved' => ServerRecommendation::Fixed,
+            default => $request->input('status', ServerRecommendation::Open),
+        };
+
+        if (in_array($status, ServerRecommendation::Statuses, true)) {
+            $query->where('status', $status);
         }
 
         $recommendations = $query->orderByRaw("CASE WHEN severity = 'critical' THEN 1 WHEN severity = 'warning' THEN 2 ELSE 3 END")
@@ -43,26 +46,42 @@ class RecommendationController extends Controller
         return view('recommendations.index', compact('recommendations'));
     }
 
-    public function toggleResolve(Request $request, ServerRecommendation $recommendation)
+    /**
+     * Mark a finding fixed, accept it as an exception (with a reason) or reopen it.
+     */
+    public function updateStatus(UpdateRecommendationStatusRequest $request, ServerRecommendation $recommendation): RedirectResponse
     {
+        $status = $request->validated('status');
+        $isAccepted = $status === ServerRecommendation::Accepted;
+        $reason = $isAccepted ? trim((string) $request->validated('exception_reason')) : null;
+
         $recommendation->update([
-            'is_resolved' => ! $recommendation->is_resolved,
+            'status' => $status,
+            'exception_reason' => $reason,
+            'review_at' => $isAccepted ? $request->validated('review_at') : null,
         ]);
 
-        RecommendationEvent::record(
-            $recommendation,
-            $recommendation->is_resolved ? RecommendationEvent::Resolved : RecommendationEvent::Reopened,
-            $request->user()
-        );
+        [$event, $action, $label] = match ($status) {
+            ServerRecommendation::Fixed => [RecommendationEvent::Resolved, 'recommendation.resolved', 'Marked fixed'],
+            ServerRecommendation::Accepted => [RecommendationEvent::Accepted, 'recommendation.accepted', 'Accepted as exception'],
+            default => [RecommendationEvent::Reopened, 'recommendation.reopened', 'Reopened'],
+        };
+
+        RecommendationEvent::record($recommendation, $event, $request->user(), $reason);
 
         $this->audit->log(
-            'recommendation.'.($recommendation->is_resolved ? 'resolved' : 'reopened'),
-            ($recommendation->is_resolved ? 'Marked resolved: ' : 'Reopened: ').$recommendation->title,
+            $action,
+            "{$label}: {$recommendation->title}",
             $recommendation->server,
-            ['recommendation_id' => $recommendation->id, 'rule_key' => $recommendation->rule_key]
+            array_filter([
+                'recommendation_id' => $recommendation->id,
+                'rule_key' => $recommendation->rule_key,
+                'reason' => $reason,
+                'review_at' => $recommendation->review_at?->toDateString(),
+            ])
         );
 
-        return back()->with('success', 'Recommendation status updated successfully.');
+        return back()->with('success', "{$label}: {$recommendation->title}");
     }
 
     /**
@@ -70,7 +89,7 @@ class RecommendationController extends Controller
      */
     public function generateScript(Server $server)
     {
-        $recs = $server->recommendations()->where('is_resolved', false)->whereNotNull('fix_command')->get();
+        $recs = $server->recommendations()->open()->whereNotNull('fix_command')->get();
         $this->audit->log('server.script_downloaded', "Downloaded remediation script ({$recs->count()} fixes)", $server, [
             'recommendation_ids' => $recs->pluck('id')->all(),
         ]);

@@ -53,7 +53,7 @@ class ServerScoreController extends Controller
 
         // Filter & Sort Query
         $query = Server::with(['latestScan', 'recommendations' => function ($q) {
-            $q->where('is_resolved', false);
+            $q->open();
         }]);
 
         if ($request->filled('search')) {
@@ -146,7 +146,7 @@ class ServerScoreController extends Controller
     public function show(Server $server)
     {
         $server->load(['latestScan', 'recommendations' => function ($q) {
-            $q->where('is_resolved', false)->orderBy('severity');
+            $q->open()->orderBy('severity');
         }, 'scans' => function ($q) {
             $q->latest('scanned_at')->take(10);
         }]);

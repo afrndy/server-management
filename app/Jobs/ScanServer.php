@@ -113,7 +113,7 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
     {
         $newCritical = ServerRecommendation::where('server_id', $this->server->id)
             ->where('severity', 'critical')
-            ->where('is_resolved', false)
+            ->open()
             ->where('created_at', '>=', $startedAt)
             ->pluck('title');
 

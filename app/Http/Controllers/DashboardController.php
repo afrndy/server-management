@@ -14,15 +14,15 @@ class DashboardController extends Controller
         $totalServers = $servers->count();
         $onlineServers = $servers->where('status', 'online')->count();
 
-        $criticalRecommendations = ServerRecommendation::where('is_resolved', false)
+        $criticalRecommendations = ServerRecommendation::open()
             ->where('severity', 'critical')
             ->with('server')
             ->latest()
             ->take(6)
             ->get();
 
-        $totalIssues = ServerRecommendation::where('is_resolved', false)->count();
-        $criticalIssuesCount = ServerRecommendation::where('is_resolved', false)
+        $totalIssues = ServerRecommendation::open()->count();
+        $criticalIssuesCount = ServerRecommendation::open()
             ->where('severity', 'critical')
             ->count();
 

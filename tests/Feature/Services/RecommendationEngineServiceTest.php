@@ -4,6 +4,7 @@ namespace Tests\Feature\Services;
 
 use App\Models\RecommendationEvent;
 use App\Models\Server;
+use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
 use App\Services\RecommendationEngineService;
@@ -33,18 +34,110 @@ class RecommendationEngineServiceTest extends TestCase
         return ServerRecommendation::where('server_id', $server->id)->where('rule_key', 'security:enable-firewall')->first();
     }
 
-    public function test_resolved_mark_survives_rescan_when_issue_is_still_detected(): void
+    public function test_fixed_finding_is_reopened_when_the_next_scan_still_detects_it(): void
     {
         $server = Server::factory()->create();
         $engine = app(RecommendationEngineService::class);
 
         $engine->generate($server, $this->scanWith($server, firewallActive: false));
-        $this->firewallRecommendation($server)->update(['is_resolved' => true]);
+        $this->firewallRecommendation($server)->update(['status' => ServerRecommendation::Fixed]);
 
         $engine->generate($server, $this->scanWith($server, firewallActive: false));
 
-        $this->assertTrue($this->firewallRecommendation($server)->is_resolved);
+        $this->assertSame(ServerRecommendation::Open, $this->firewallRecommendation($server)->status);
         $this->assertSame(1, ServerRecommendation::where('server_id', $server->id)->count());
+        $event = RecommendationEvent::where('server_id', $server->id)->sole();
+        $this->assertSame(RecommendationEvent::Redetected, $event->event);
+        $this->assertNull($event->user_name);
+    }
+
+    public function test_accepted_exception_survives_rescans_until_its_review_date(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+        $this->firewallRecommendation($server)->update([
+            'status' => ServerRecommendation::Accepted, 'exception_reason' => 'Upstream firewall', 'review_at' => now()->addDays(10)->toDateString(),
+        ]);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+
+        $this->assertSame(ServerRecommendation::Accepted, $this->firewallRecommendation($server)->status);
+        $this->assertSame('Upstream firewall', $this->firewallRecommendation($server)->exception_reason);
+        $this->assertSame(0, RecommendationEvent::where('server_id', $server->id)->count());
+
+        $this->travel(10)->days();
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+
+        $finding = $this->firewallRecommendation($server);
+        $this->assertSame(ServerRecommendation::Open, $finding->status);
+        $this->assertNull($finding->exception_reason);
+        $this->assertNull($finding->review_at);
+        $this->assertSame(RecommendationEvent::ExceptionExpired, RecommendationEvent::where('server_id', $server->id)->sole()->event);
+    }
+
+    public function test_accepted_exception_without_review_date_stays_accepted(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+        $this->firewallRecommendation($server)->update(['status' => ServerRecommendation::Accepted, 'exception_reason' => 'Upstream firewall']);
+
+        $this->travel(400)->days();
+        $engine->generate($server, $this->scanWith($server, firewallActive: false));
+
+        $this->assertSame(ServerRecommendation::Accepted, $this->firewallRecommendation($server)->status);
+    }
+
+    public function test_fixed_log_alert_stays_fixed_while_the_incident_is_still_in_the_log(): void
+    {
+        $server = Server::factory()->create();
+        ServerLog::create([
+            'server_id' => $server->id, 'log_type' => 'syslog', 'file_path' => '/var/log/syslog',
+            'summary' => ['oom_killer_incidents' => 2],
+        ]);
+        $engine = app(RecommendationEngineService::class);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: true));
+        $alert = ServerRecommendation::where('server_id', $server->id)->where('category', 'log_issue')->sole();
+        $alert->update(['status' => ServerRecommendation::Fixed]);
+
+        $engine->generate($server, $this->scanWith($server, firewallActive: true));
+
+        $this->assertSame(ServerRecommendation::Fixed, $alert->fresh()->status);
+    }
+
+    public function test_disk_usage_above_80_percent_is_a_warning_and_above_90_is_critical(): void
+    {
+        $server = Server::factory()->create();
+        $engine = app(RecommendationEngineService::class);
+
+        $diskFinding = function (string $percent) use ($server, $engine): ?ServerRecommendation {
+            $scan = $this->scanWith($server, firewallActive: true);
+            $scan->update(['system_config' => $scan->system_config + ['disk_total_gb' => 50.0, 'disk_used_gb' => 40.0, 'disk_percent' => $percent]]);
+            $engine->generate($server, $scan);
+
+            return ServerRecommendation::where('server_id', $server->id)->where('rule_key', 'resource:free-up-disk-space-on')->first();
+        };
+
+        $this->assertNull($diskFinding('80%'));
+        $this->assertSame('warning', $diskFinding('81%')->severity);
+        $critical = $diskFinding('95%');
+        $this->assertSame('critical', $critical->severity);
+        $this->assertSame('95% used', $critical->current_value);
+        $this->assertStringContainsString('apt-get clean', $critical->fix_command);
+        $this->assertNull($diskFinding('12%'));
+    }
+
+    public function test_scan_without_disk_data_gives_no_disk_finding(): void
+    {
+        $server = Server::factory()->create();
+
+        app(RecommendationEngineService::class)->generate($server, $this->scanWith($server, firewallActive: true));
+
+        $this->assertSame(0, ServerRecommendation::where('server_id', $server->id)->where('category', 'resource')->count());
     }
 
     public function test_rhel_server_gets_firewalld_fix_instead_of_ufw(): void
@@ -116,7 +209,6 @@ class RecommendationEngineServiceTest extends TestCase
                 'rule_key' => 'log_issue:log-alert-ssh-brute-force-attack-in-progress',
                 'title' => "Log Alert: SSH Brute-Force Attack In Progress ({$count})",
                 'description' => 'd', 'current_value' => 'c', 'recommended_value' => 'r', 'impact' => 'i', 'fix_command' => 'f',
-                'is_resolved' => false,
             ]);
         }
 
@@ -133,13 +225,13 @@ class RecommendationEngineServiceTest extends TestCase
 
         $engine->generate($server, $this->scanWith($server, firewallActive: true, ramUsedMb: 7000));
         $first = ServerRecommendation::where('server_id', $server->id)->sole();
-        $first->update(['is_resolved' => true]);
+        $first->update(['status' => ServerRecommendation::Accepted, 'exception_reason' => 'Scaling next month']);
 
         $engine->generate($server, $this->scanWith($server, firewallActive: true, ramUsedMb: 7500));
 
         $current = ServerRecommendation::where('server_id', $server->id)->sole();
         $this->assertSame($first->id, $current->id);
         $this->assertStringContainsString('(94%)', $current->title);
-        $this->assertTrue($current->is_resolved);
+        $this->assertSame(ServerRecommendation::Accepted, $current->status);
     }
 }

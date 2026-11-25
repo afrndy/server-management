@@ -26,7 +26,7 @@
                         <option value="hardening" {{ request('category') === 'hardening' ? 'selected' : '' }}>OS Hardening (CIS)</option>
                         <option value="database" {{ request('category') === 'database' ? 'selected' : '' }}>Database</option>
                         <option value="security" {{ request('category') === 'security' ? 'selected' : '' }}>Security &amp; SSH</option>
-                        <option value="resource" {{ request('category') === 'resource' ? 'selected' : '' }}>Resource / RAM</option>
+                        <option value="resource" {{ request('category') === 'resource' ? 'selected' : '' }}>Resource / RAM / Disk</option>
                         <option value="log_issue" {{ request('category') === 'log_issue' ? 'selected' : '' }}>Log Error Alert</option>
                     </select>
                 </div>
@@ -42,11 +42,13 @@
                 </div>
 
                 <div class="col-md-3">
-                    <label class="form-label fs-11 text-muted text-uppercase fw-semibold mb-1">Resolution Status</label>
+                    <label class="form-label fs-11 text-muted text-uppercase fw-semibold mb-1">Status</label>
+                    @php($statusFilter = ['unresolved' => 'open', 'resolved' => 'fixed'][request('status')] ?? request('status', 'open'))
                     <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
-                        <option value="unresolved" {{ request('status', 'unresolved') === 'unresolved' ? 'selected' : '' }}>Unresolved</option>
-                        <option value="resolved" {{ request('status') === 'resolved' ? 'selected' : '' }}>Resolved</option>
-                        <option value="all" {{ request('status') === 'all' ? 'selected' : '' }}>All Statuses</option>
+                        <option value="open" {{ $statusFilter === 'open' ? 'selected' : '' }}>Open</option>
+                        <option value="fixed" {{ $statusFilter === 'fixed' ? 'selected' : '' }}>Fixed (waiting for rescan)</option>
+                        <option value="accepted" {{ $statusFilter === 'accepted' ? 'selected' : '' }}>Accepted Exceptions</option>
+                        <option value="all" {{ $statusFilter === 'all' ? 'selected' : '' }}>All Statuses</option>
                     </select>
                 </div>
 
@@ -64,7 +66,7 @@
     <div class="row">
         @forelse($recommendations as $rec)
             <div class="col-12 mb-3">
-                <div class="card shadow-sm border {{ $rec->is_resolved ? 'bg-light opacity-75' : '' }}">
+                <div class="card shadow-sm border {{ $rec->isOpen() ? '' : 'bg-light opacity-75' }}">
                     <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div class="d-flex align-items-center gap-2">
                             @if($rec->severity === 'critical')
@@ -81,26 +83,20 @@
                                 <i class="ri-server-line me-1"></i> {{ $rec->server->name }} ({{ $rec->server->ip_address }})
                             </a>
 
-                            <h5 class="card-title text-dark fs-14 mb-0 {{ $rec->is_resolved ? 'text-decoration-line-through' : '' }}">
+                            <h5 class="card-title text-dark fs-14 mb-0 {{ $rec->status === \App\Models\ServerRecommendation::Fixed ? 'text-decoration-line-through' : '' }}">
                                 {{ $rec->title }}
                             </h5>
                         </div>
 
                         <div>
-                            @can('manage-servers')
-                            <form action="{{ route('recommendations.toggle', $rec) }}" method="POST" class="d-inline">
-                                @csrf
-                                <button type="submit" class="btn btn-sm {{ $rec->is_resolved ? 'btn-outline-secondary' : 'btn-outline-success' }}">
-                                    <i class="ri-checkbox-circle-line align-middle"></i>
-                                    {{ $rec->is_resolved ? 'Reopen' : 'Mark Resolved' }}
-                                </button>
-                            </form>
-                            @endcan
+                            @include('recommendations.partials.status-actions')
                         </div>
                     </div>
 
                     <div class="card-body">
                         <p class="text-muted fs-13 mb-3">{{ $rec->description }}</p>
+
+                        @include('recommendations.partials.status-details')
 
                         <div class="row g-2 mb-3">
                             <div class="col-md-6">
@@ -131,7 +127,7 @@
                                 </div>
                                 <div class="terminal-box py-2 px-3 fs-12 font-monospace" style="white-space: pre-wrap;">{{ $rec->fix_command }}</div>
                                 @if($rec->category === 'log_issue')
-                                    <p class="text-muted fs-12 mt-2 mb-0"><i class="ri-information-line"></i> This alert comes from the server's log. It stays after a rescan as long as the incident is still in the recent log lines, even when the cause is fixed. Once you have dealt with it, click <strong>Mark Resolved</strong>.</p>
+                                    <p class="text-muted fs-12 mt-2 mb-0"><i class="ri-information-line"></i> This alert comes from the server's log. It stays after a rescan as long as the incident is still in the recent log lines, even when the cause is fixed. Once you have dealt with it, click <strong>Mark Fixed</strong>.</p>
                                 @endif
                             </div>
                         @endif
@@ -143,7 +139,7 @@
                 <div class="card text-center py-5">
                     <div class="card-body">
                         <i class="ri-checkbox-circle-fill text-success fs-48 mb-2 d-block"></i>
-                        <h5 class="fw-bold">All Recommendations Resolved / No Issues Found</h5>
+                        <h5 class="fw-bold">No Recommendations Found</h5>
                         <p class="text-muted">No bottlenecks or critical alerts detected based on selected filters.</p>
                         <a href="{{ route('dashboard') }}" class="btn btn-primary">
                             Back to Dashboard Analytics

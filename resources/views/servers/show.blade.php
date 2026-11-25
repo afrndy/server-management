@@ -302,7 +302,7 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
         <li class="nav-item">
             <a class="nav-link active fw-semibold" data-bs-toggle="tab" href="#tab-recommendations" role="tab">
                 <i class="ri-flashlight-line me-1"></i> Speed Recommendations &amp; Tuning
-                <span class="badge bg-danger ms-1">{{ $server->recommendations->where('is_resolved', false)->count() }}</span>
+                <span class="badge bg-danger ms-1">{{ $server->recommendations->where('status', \App\Models\ServerRecommendation::Open)->count() }}</span>
             </a>
         </li>
         <li class="nav-item">
@@ -361,25 +361,27 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
                         @php
-                            $openRecommendations = $server->recommendations->where('is_resolved', false)->values();
-                            $resolvedRecommendations = $server->recommendations->where('is_resolved', true)->values();
+                            $openRecommendations = $server->recommendations->where('status', \App\Models\ServerRecommendation::Open)->values();
+                            $closedRecommendations = $server->recommendations->where('status', '!=', \App\Models\ServerRecommendation::Open)->values();
+                            $fixedCount = $closedRecommendations->where('status', \App\Models\ServerRecommendation::Fixed)->count();
+                            $acceptedCount = $closedRecommendations->where('status', \App\Models\ServerRecommendation::Accepted)->count();
                         @endphp
                         @if($openRecommendations->isEmpty())
                             <div class="p-5 text-center text-muted">
                                 <i class="ri-checkbox-circle-fill text-success fs-36 d-block mb-2"></i>
                                 <h6 class="fw-bold">No open issues</h6>
-                                <p class="fs-12 mb-0">{{ $resolvedRecommendations->isEmpty() ? 'Your server configurations and logs are running in prime condition.' : 'Every remaining finding has been marked resolved.' }}</p>
+                                <p class="fs-12 mb-0">{{ $closedRecommendations->isEmpty() ? 'Your server configurations and logs are running in prime condition.' : 'Every remaining finding is marked fixed or accepted as an exception.' }}</p>
                             </div>
                         @endif
-                        @foreach($openRecommendations->concat($resolvedRecommendations) as $rec)
-                            @if($rec->is_resolved && $loop->index === $openRecommendations->count())
+                        @foreach($openRecommendations->concat($closedRecommendations) as $rec)
+                            @if(! $rec->isOpen() && $loop->index === $openRecommendations->count())
                                 <div class="list-group-item p-2 text-center bg-light">
                                     <button type="button" class="btn btn-sm btn-link text-muted text-decoration-none" onclick="document.querySelectorAll('.resolved-recommendation').forEach((el) => el.classList.toggle('d-none'))">
-                                        <i class="ri-eye-line align-middle"></i> Show / hide {{ $resolvedRecommendations->count() }} resolved
+                                        <i class="ri-eye-line align-middle"></i> Show / hide {{ $fixedCount }} fixed, {{ $acceptedCount }} accepted
                                     </button>
                                 </div>
                             @endif
-                            <div class="list-group-item p-3 {{ $rec->is_resolved ? 'bg-light opacity-75 resolved-recommendation d-none' : '' }}">
+                            <div class="list-group-item p-3 {{ $rec->isOpen() ? '' : 'bg-light opacity-75 resolved-recommendation d-none' }}">
                                 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start gap-2 mb-2">
                                     <div class="d-flex align-items-center gap-2">
                                         @if($rec->severity === 'critical')
@@ -392,25 +394,19 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
 
                                         <span class="badge bg-light text-dark border fs-11 text-uppercase">{{ $rec->category }}</span>
 
-                                        <h6 class="mb-0 fw-bold text-dark fs-14 {{ $rec->is_resolved ? 'text-decoration-line-through' : '' }}">
+                                        <h6 class="mb-0 fw-bold text-dark fs-14 {{ $rec->status === \App\Models\ServerRecommendation::Fixed ? 'text-decoration-line-through' : '' }}">
                                             {{ $rec->title }}
                                         </h6>
                                     </div>
 
                                     <div>
-                                        @can('manage-servers')
-                                        <form action="{{ route('recommendations.toggle', $rec) }}" method="POST" class="d-inline">
-                                            @csrf
-                                            <button type="submit" class="btn btn-sm {{ $rec->is_resolved ? 'btn-outline-secondary' : 'btn-outline-success' }}">
-                                                <i class="ri-checkbox-circle-line align-middle"></i>
-                                                {{ $rec->is_resolved ? 'Reopen' : 'Mark Resolved' }}
-                                            </button>
-                                        </form>
-                                        @endcan
+                                        @include('recommendations.partials.status-actions')
                                     </div>
                                 </div>
 
                                 <p class="text-muted fs-13 mb-3">{{ $rec->description }}</p>
+
+                                @include('recommendations.partials.status-details')
 
                                 <div class="row g-2 mb-3">
                                     <div class="col-md-6">
@@ -441,7 +437,7 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                                         </div>
                                         <div class="terminal-box py-2 px-3 fs-12 font-monospace" style="white-space: pre-wrap;">{{ $rec->fix_command }}</div>
                                         @if($rec->category === 'log_issue')
-                                            <p class="text-muted fs-12 mt-2 mb-0"><i class="ri-information-line"></i> This alert comes from the server's log. It stays after a rescan as long as the incident is still in the recent log lines, even when the cause is fixed. Once you have dealt with it, click <strong>Mark Resolved</strong>.</p>
+                                            <p class="text-muted fs-12 mt-2 mb-0"><i class="ri-information-line"></i> This alert comes from the server's log. It stays after a rescan as long as the incident is still in the recent log lines, even when the cause is fixed. Once you have dealt with it, click <strong>Mark Fixed</strong>.</p>
                                         @endif
                                     </div>
                                 @endif
@@ -1177,14 +1173,14 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
             <div class="card shadow-sm border">
                 <div class="card-header bg-white">
                     <h5 class="card-title text-dark mb-1"><i class="ri-history-line text-primary"></i> Recommendation History</h5>
-                    <p class="text-muted fs-12 mb-0">Findings that were marked resolved, reopened, or no longer detected by a scan (newest first, last 200).</p>
+                    <p class="text-muted fs-12 mb-0">Findings that were marked fixed, accepted as an exception, reopened, or no longer detected by a scan (newest first, last 200).</p>
                 </div>
                 <div class="card-body p-0">
                     @if($server->recommendationEvents->isEmpty())
                         <div class="p-5 text-center text-muted">
                             <i class="ri-history-line fs-36 d-block mb-2"></i>
                             <h6 class="fw-bold">No history yet</h6>
-                            <p class="fs-12 mb-0">Entries appear when a recommendation is marked resolved, reopened, or disappears after a scan.</p>
+                            <p class="fs-12 mb-0">Entries appear when a recommendation is marked fixed, accepted as an exception, reopened, or disappears after a scan.</p>
                         </div>
                     @else
                         <div class="table-responsive">
@@ -1207,10 +1203,19 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                                             <td>
                                                 @switch($event->event)
                                                     @case(\App\Models\RecommendationEvent::Resolved)
-                                                        <span class="badge badge-soft-success"><i class="ri-checkbox-circle-line"></i> Marked resolved</span>
+                                                        <span class="badge badge-soft-success"><i class="ri-checkbox-circle-line"></i> Marked fixed</span>
+                                                        @break
+                                                    @case(\App\Models\RecommendationEvent::Accepted)
+                                                        <span class="badge badge-soft-secondary"><i class="ri-shield-check-line"></i> Accepted as exception</span>
                                                         @break
                                                     @case(\App\Models\RecommendationEvent::Reopened)
                                                         <span class="badge badge-soft-warning"><i class="ri-arrow-go-back-line"></i> Reopened</span>
+                                                        @break
+                                                    @case(\App\Models\RecommendationEvent::Redetected)
+                                                        <span class="badge badge-soft-danger" title="It was marked fixed, but the next scan still found the issue."><i class="ri-error-warning-line"></i> Still detected, reopened</span>
+                                                        @break
+                                                    @case(\App\Models\RecommendationEvent::ExceptionExpired)
+                                                        <span class="badge badge-soft-warning" title="The review date of the accepted exception has passed."><i class="ri-calendar-event-line"></i> Exception review due, reopened</span>
                                                         @break
                                                     @default
                                                         <span class="badge badge-soft-info" title="The last scan no longer found this issue. Usually it was fixed; it can also mean the scan could not check it (no root access).">
@@ -1221,6 +1226,9 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                                             <td class="text-wrap">
                                                 <span class="fw-semibold text-dark fs-13">{{ $event->title }}</span>
                                                 <div class="fs-11 text-uppercase text-muted">{{ $event->category }}@if($event->severity) &middot; {{ $event->severity }}@endif</div>
+                                                @if($event->note)
+                                                    <div class="fs-12 text-muted mt-1"><i class="ri-chat-quote-line"></i> {{ $event->note }}</div>
+                                                @endif
                                             </td>
                                             <td class="fs-12">{{ $event->user_name ?? 'Scan' }}</td>
                                         </tr>

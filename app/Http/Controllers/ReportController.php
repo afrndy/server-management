@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Server;
+use App\Models\ServerRecommendation;
 use App\Services\AuditLogger;
 use App\Services\ServerScoringService;
 use Illuminate\Contracts\View\View;
@@ -24,13 +25,14 @@ class ReportController extends Controller
      */
     public function server(Server $server): View
     {
-        $server->load(['latestScan', 'recommendations' => fn ($query) => $query->where('is_resolved', false)]);
+        $server->load(['latestScan', 'recommendations' => fn ($query) => $query->whereIn('status', [ServerRecommendation::Open, ServerRecommendation::Accepted])]);
 
         $scan = $server->latestScan;
         $audit = $this->scoringService->auditScan($scan);
-        $recommendations = $server->recommendations
+        [$recommendations, $exceptions] = $server->recommendations
             ->sortBy(fn ($recommendation): int => ['critical' => 0, 'warning' => 1][$recommendation->severity] ?? 2)
-            ->values();
+            ->values()
+            ->partition(fn (ServerRecommendation $recommendation): bool => $recommendation->isOpen());
         $history = $server->scans()->reorder()->latest('scanned_at')->take(10)->get(['id', 'scanned_at', 'performance_score', 'security_score']);
 
         $this->audit->log('report.exported', "Opened the printable report of {$server->name}", $server, ['format' => 'html']);
@@ -39,7 +41,8 @@ class ReportController extends Controller
             'server' => $server,
             'scan' => $scan,
             'audit' => $audit,
-            'recommendations' => $recommendations,
+            'recommendations' => $recommendations->values(),
+            'exceptions' => $exceptions->values(),
             'history' => $history,
             'generatedAt' => now(),
         ]);
@@ -82,8 +85,8 @@ class ReportController extends Controller
     {
         $servers = Server::with('latestScan')
             ->withCount([
-                'recommendations as open_critical' => fn ($query) => $query->where('is_resolved', false)->where('severity', 'critical'),
-                'recommendations as open_warning' => fn ($query) => $query->where('is_resolved', false)->where('severity', 'warning'),
+                'recommendations as open_critical' => fn ($query) => $query->open()->where('severity', 'critical'),
+                'recommendations as open_warning' => fn ($query) => $query->open()->where('severity', 'warning'),
             ])
             ->orderBy('name')
             ->get();

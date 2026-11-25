@@ -131,6 +131,20 @@
             <p class="muted">No open recommendations.</p>
         @endforelse
 
+        @if($exceptions->isNotEmpty())
+            <h2>Accepted exceptions ({{ $exceptions->count() }})</h2>
+            <p class="muted">Findings left as they are on purpose. The risk remains and still counts in the score.</p>
+            @foreach($exceptions as $exception)
+                <div class="rec {{ $statusClass($exception->severity) }}">
+                    <div class="title"><span class="badge {{ $statusClass($exception->severity) }}">{{ strtoupper($exception->severity) }}</span> {{ $exception->title }}</div>
+                    <div class="kv" style="margin-top:4px;">
+                        <div class="muted">Reason</div><div>{{ $exception->exception_reason }}</div>
+                        <div class="muted">Review on</div><div>{{ $exception->review_at?->format('Y-m-d') ?? 'No review date' }}</div>
+                    </div>
+                </div>
+            @endforeach
+        @endif
+
         @if($history->count() > 1)
             <h2>Recent scans</h2>
             <table>

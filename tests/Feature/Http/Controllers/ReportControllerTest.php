@@ -51,7 +51,7 @@ class ReportControllerTest extends TestCase
         ServerRecommendation::create([
             'server_id' => $server->id, 'category' => 'security', 'rule_key' => 'security:done', 'severity' => 'warning',
             'title' => 'Already Fixed Thing', 'description' => 'x', 'current_value' => 'x', 'recommended_value' => 'y', 'impact' => 'z',
-            'fix_command' => 'echo secret-fix', 'is_resolved' => true,
+            'fix_command' => 'echo secret-fix', 'status' => ServerRecommendation::Fixed,
         ]);
 
         $response = $this->actingAs($viewer)->get(route('reports.server', $server));
@@ -65,6 +65,18 @@ class ReportControllerTest extends TestCase
             ->assertDontSee('Already Fixed Thing')
             ->assertDontSee('sed -i s/yes/no/')
             ->assertDontSee('secret-fix');
+    }
+
+    public function test_report_lists_accepted_exceptions_with_their_reason_apart_from_open_findings(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        $server = $this->scannedServer();
+        ServerRecommendation::factory()->for($server)->create(['title' => 'Open Thing']);
+        ServerRecommendation::factory()->for($server)->accepted('SIMGOS needs PHP 7.4', '2027-01-31')->create(['title' => 'Upgrade PHP 7.4']);
+
+        $this->actingAs($viewer)->get(route('reports.server', $server))
+            ->assertOk()
+            ->assertSeeInOrder(['Open recommendations (1)', 'Open Thing', 'Accepted exceptions (1)', 'Upgrade PHP 7.4', 'SIMGOS needs PHP 7.4', '2027-01-31']);
     }
 
     public function test_report_of_a_server_that_was_never_scanned_says_so(): void
@@ -130,8 +142,9 @@ class ReportControllerTest extends TestCase
         }
         ServerRecommendation::create([
             'server_id' => $scanned->id, 'category' => 'security', 'rule_key' => 'resolved', 'severity' => 'critical',
-            'title' => 'Resolved', 'description' => 'd', 'current_value' => 'c', 'recommended_value' => 'r', 'impact' => 'i', 'fix_command' => 'f', 'is_resolved' => true,
+            'title' => 'Resolved', 'description' => 'd', 'current_value' => 'c', 'recommended_value' => 'r', 'impact' => 'i', 'fix_command' => 'f', 'status' => ServerRecommendation::Fixed,
         ]);
+        ServerRecommendation::factory()->for($scanned)->accepted()->create(['severity' => 'critical']);
 
         $csv = $this->actingAs($viewer)->get(route('reports.fleet.csv'))->streamedContent();
         $lines = array_values(array_filter(explode("\n", trim(substr($csv, 3)))));

@@ -89,6 +89,29 @@ class ServerScoringServiceTest extends TestCase
         $this->assertSame(30, $audit['total_deductions']);
     }
 
+    public function test_disk_usage_costs_performance_points_above_80_and_90_percent(): void
+    {
+        [$sys, $nginx, $apache, $php, $ssh, $sec] = $this->hardenedServer();
+        $scoreAt = function (string $percent) use ($sys, $nginx, $apache, $php, $ssh, $sec): array {
+            $audit = (new ServerScoringService)->audit(['disk_total_gb' => 50.0, 'disk_percent' => $percent] + $sys, $nginx, $apache, $php, $ssh, $sec);
+            $disk = array_values(array_filter($audit['performance'], fn (array $check): bool => $check['name'] === 'Disk Usage (/)'))[0];
+
+            return [$audit['performance_score'], $disk['status']];
+        };
+
+        $this->assertSame([100, 'passed'], $scoreAt('80%'));
+        $this->assertSame([90, 'warning'], $scoreAt('81%'));
+        $this->assertSame([80, 'critical'], $scoreAt('91%'));
+    }
+
+    public function test_disk_percent_is_unknown_without_disk_data(): void
+    {
+        $this->assertNull(ServerScoringService::diskPercent([]));
+        $this->assertNull(ServerScoringService::diskPercent(['disk_total_gb' => 0, 'disk_percent' => '0%']));
+        $this->assertNull(ServerScoringService::diskPercent(['disk_total_gb' => 20, 'disk_percent' => '-']));
+        $this->assertSame(85, ServerScoringService::diskPercent(['disk_total_gb' => 20, 'disk_percent' => '85%']));
+    }
+
     public function test_lowercase_php_memory_limit_is_still_penalized(): void
     {
         [$sys, $nginx, $apache, $php, $ssh, $sec] = $this->hardenedServer();

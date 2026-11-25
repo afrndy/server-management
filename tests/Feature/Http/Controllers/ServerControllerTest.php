@@ -283,20 +283,30 @@ class ServerControllerTest extends TestCase
             ->assertJson(['in_progress' => false, 'last_outcome' => 'cancelled']);
     }
 
-    public function test_resolved_recommendations_are_hidden_behind_a_toggle(): void
+    public function test_fixed_and_accepted_recommendations_are_hidden_behind_a_toggle(): void
     {
         $server = Server::factory()->create();
-        foreach (['Open Finding' => false, 'Resolved Finding' => true] as $title => $isResolved) {
-            ServerRecommendation::create([
-                'server_id' => $server->id, 'category' => 'security', 'rule_key' => 'security:'.str($title)->slug(), 'severity' => 'warning',
-                'title' => $title, 'description' => 'd', 'current_value' => 'c', 'recommended_value' => 'r', 'impact' => 'i', 'fix_command' => 'f',
-                'is_resolved' => $isResolved,
-            ]);
-        }
+        ServerRecommendation::factory()->for($server)->create(['title' => 'Open Finding']);
+        ServerRecommendation::factory()->for($server)->fixed()->create(['title' => 'Fixed Finding']);
+        ServerRecommendation::factory()->for($server)->accepted('App needs PHP 7.4')->create(['title' => 'Accepted Finding']);
 
         $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
             ->assertOk()
-            ->assertSeeInOrder(['Open Finding', 'Show / hide 1 resolved', 'resolved-recommendation d-none', 'Resolved Finding'], false);
+            ->assertSeeInOrder(['Open Finding', 'Show / hide 1 fixed, 1 accepted', 'resolved-recommendation d-none'], false)
+            ->assertSee('Fixed Finding')
+            ->assertSee('Accepted Finding')
+            ->assertSee('App needs PHP 7.4');
+    }
+
+    public function test_viewers_see_no_status_buttons(): void
+    {
+        $server = Server::factory()->create();
+        ServerRecommendation::factory()->for($server)->create();
+
+        $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
+            ->assertOk()
+            ->assertDontSee('Mark Fixed')
+            ->assertDontSee('Accept as Exception');
     }
 
     public function test_history_tab_lists_resolved_and_no_longer_detected_findings(): void
@@ -308,7 +318,7 @@ class ServerControllerTest extends TestCase
         $this->actingAs(User::factory()->role('viewer')->create())->get(route('servers.show', $server))
             ->assertOk()
             ->assertSee('Recommendation History')
-            ->assertSeeInOrder(['Marked resolved', '&lt;b&gt;Hide Nginx Version&lt;/b&gt;', 'Budi Operator', 'No longer detected', 'Enable Firewall', 'Scan'], false);
+            ->assertSeeInOrder(['Marked fixed', '&lt;b&gt;Hide Nginx Version&lt;/b&gt;', 'Budi Operator', 'No longer detected', 'Enable Firewall', 'Scan'], false);
     }
 
     public function test_unreadable_mysql_with_root_access_explains_the_database_login_instead_of_missing_root(): void

@@ -22,6 +22,10 @@ class ServerScoringService
 
     public const MAX_DEDUCTION_PER_CATEGORY = 30;
 
+    public const DISK_WARNING_PERCENT = 80;
+
+    public const DISK_CRITICAL_PERCENT = 90;
+
     public function __construct(protected ConfigAuditor $configAuditor = new ConfigAuditor) {}
 
     /**
@@ -108,7 +112,33 @@ class ServerScoringService
             $checks[] = $this->check('Swap Memory Allocation', 'passed', 0, 'Adequate swap configured or sufficient RAM.');
         }
 
+        $diskPercent = self::diskPercent($sys);
+        if ($diskPercent !== null) {
+            if ($diskPercent > self::DISK_CRITICAL_PERCENT) {
+                $checks[] = $this->check('Disk Usage (/)', 'critical', 20, "Root filesystem at {$diskPercent}% (exceeds ".self::DISK_CRITICAL_PERCENT.'% threshold).');
+            } elseif ($diskPercent > self::DISK_WARNING_PERCENT) {
+                $checks[] = $this->check('Disk Usage (/)', 'warning', 10, "Root filesystem at {$diskPercent}%.");
+            } else {
+                $checks[] = $this->check('Disk Usage (/)', 'passed', 0, "Root filesystem at {$diskPercent}% (Healthy).");
+            }
+        }
+
         return $checks;
+    }
+
+    /**
+     * Used space of the root filesystem in percent, from the "85%" that df reports.
+     * Null when the scan has no disk data (older scans, or df gave nothing).
+     *
+     * @param  array<string, mixed>  $sys
+     */
+    public static function diskPercent(array $sys): ?int
+    {
+        if ((float) ($sys['disk_total_gb'] ?? 0) <= 0 || ! preg_match('/^(\d{1,3})%?$/', trim((string) ($sys['disk_percent'] ?? '')), $m)) {
+            return null;
+        }
+
+        return (int) $m[1];
     }
 
     /**

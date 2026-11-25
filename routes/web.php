@@ -33,7 +33,7 @@ Route::middleware('auth')->group(function () {
         Route::post('servers/{server}/scan/cancel', [ServerController::class, 'cancelScan'])->name('servers.scan.cancel');
         Route::post('servers/{server}/terminal', [ServerController::class, 'executeCommand'])->middleware('throttle:ssh')->name('servers.terminal');
         Route::get('servers/{server}/generate-script', [RecommendationController::class, 'generateScript'])->name('servers.generate-script');
-        Route::post('recommendations/{recommendation}/toggle', [RecommendationController::class, 'toggleResolve'])->name('recommendations.toggle');
+        Route::patch('recommendations/{recommendation}/status', [RecommendationController::class, 'updateStatus'])->name('recommendations.status');
     });
 
     // All roles (including viewer): read-only pages

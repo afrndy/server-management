@@ -48,7 +48,7 @@ class ServerController extends Controller
         }
 
         $servers = $query->withCount(['recommendations as unresolved_issues' => function ($q) {
-            $q->where('is_resolved', false);
+            $q->open();
         }])->latest()->paginate(10);
 
         return view('servers.index', compact('servers'));

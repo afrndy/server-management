@@ -27,12 +27,21 @@ class ServerRecommendationFactory extends Factory
             'severity' => 'warning',
             'title' => $title,
             'description' => fake()->sentence(),
-            'is_resolved' => false,
+            'status' => ServerRecommendation::Open,
         ];
     }
 
-    public function resolved(): static
+    public function fixed(): static
     {
-        return $this->state(fn (): array => ['is_resolved' => true]);
+        return $this->state(fn (): array => ['status' => ServerRecommendation::Fixed]);
+    }
+
+    public function accepted(string $reason = 'Kept on purpose.', ?string $reviewAt = null): static
+    {
+        return $this->state(fn (): array => [
+            'status' => ServerRecommendation::Accepted,
+            'exception_reason' => $reason,
+            'review_at' => $reviewAt,
+        ]);
     }
 }

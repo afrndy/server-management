@@ -29,13 +29,16 @@ class ServerChildFactoriesTest extends TestCase
         $this->assertSame('nginx_error', $log->log_type);
     }
 
-    public function test_recommendation_factory_is_unresolved_unless_the_resolved_state_is_used(): void
+    public function test_recommendation_factory_is_open_unless_a_status_state_is_used(): void
     {
         $open = ServerRecommendation::factory()->create();
-        $resolved = ServerRecommendation::factory()->resolved()->create();
+        $fixed = ServerRecommendation::factory()->fixed()->create();
+        $accepted = ServerRecommendation::factory()->accepted('Legacy app', '2030-01-01')->create();
 
         $this->assertModelExists($open->server);
-        $this->assertFalse($open->fresh()->is_resolved);
-        $this->assertTrue($resolved->fresh()->is_resolved);
+        $this->assertSame(ServerRecommendation::Open, $open->fresh()->status);
+        $this->assertSame(ServerRecommendation::Fixed, $fixed->fresh()->status);
+        $this->assertSame('Legacy app', $accepted->fresh()->exception_reason);
+        $this->assertSame('2030-01-01', $accepted->fresh()->review_at->toDateString());
     }
 }

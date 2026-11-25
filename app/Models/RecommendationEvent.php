@@ -7,16 +7,31 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One step in the history of a recommendation: marked resolved, reopened,
- * or no longer detected by a scan (the finding row itself is deleted then).
+ * One step in the history of a recommendation: marked fixed, accepted as an exception, reopened,
+ * detected again after a fix, or no longer detected by a scan (the finding row itself is deleted then).
  */
 class RecommendationEvent extends Model
 {
     use HasFactory;
 
+    /**
+     * Marked fixed by a user. The value predates the "fixed" status and is kept for existing rows.
+     */
     public const Resolved = 'resolved';
 
+    public const Accepted = 'accepted';
+
     public const Reopened = 'reopened';
+
+    /**
+     * Marked fixed, but the next scan still found the issue.
+     */
+    public const Redetected = 'redetected';
+
+    /**
+     * The review date of an accepted exception passed.
+     */
+    public const ExceptionExpired = 'exception_expired';
 
     public const NoLongerDetected = 'no_longer_detected';
 
@@ -29,12 +44,13 @@ class RecommendationEvent extends Model
         'category',
         'severity',
         'title',
+        'note',
     ];
 
     /**
      * Record an event for a recommendation, keeping a copy of its title so the history outlives the finding.
      */
-    public static function record(ServerRecommendation $recommendation, string $event, ?User $user = null): self
+    public static function record(ServerRecommendation $recommendation, string $event, ?User $user = null, ?string $note = null): self
     {
         return self::create([
             'server_id' => $recommendation->server_id,
@@ -45,6 +61,7 @@ class RecommendationEvent extends Model
             'category' => $recommendation->category,
             'severity' => $recommendation->severity,
             'title' => $recommendation->title,
+            'note' => $note,
         ]);
     }
 
