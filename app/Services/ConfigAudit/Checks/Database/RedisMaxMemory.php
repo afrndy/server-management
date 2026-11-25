@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Database;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -13,6 +14,11 @@ class RedisMaxMemory extends DatabaseCheck
     public function __construct()
     {
         parent::__construct('redis');
+    }
+
+    public function reference(): array
+    {
+        return Reference::link('Redis docs: key eviction (maxmemory)', 'https://redis.io/docs/latest/develop/reference/eviction/');
     }
 
     public function name(): string

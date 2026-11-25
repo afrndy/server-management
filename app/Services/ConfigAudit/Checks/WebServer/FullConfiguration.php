@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -10,6 +11,11 @@ use App\Services\ConfigAudit\ScanFacts;
  */
 class FullConfiguration extends WebServerCheck
 {
+    public function reference(): array
+    {
+        return Reference::internal('the full web server configuration is needed to check each site');
+    }
+
     public function name(): string
     {
         return $this->label().' Full Configuration';

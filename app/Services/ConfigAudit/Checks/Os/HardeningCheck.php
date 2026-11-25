@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Os;
 
 use App\Services\ConfigAudit\ConfigCheck;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -17,6 +18,14 @@ abstract class HardeningCheck extends ConfigCheck
     }
 
     /**
+     * Check names carry the CIS control topic, e.g. "CIS Time Synchronization".
+     */
+    public function reference(): array
+    {
+        return Reference::cis(preg_replace('/^CIS /', '', $this->name()));
+    }
+
+    /**
      * Value read by HardeningParser, or null when it is missing (older scan or unreadable).
      */
     protected function fact(ScanFacts $facts, string $key): mixed
@@ -26,7 +35,7 @@ abstract class HardeningCheck extends ConfigCheck
 
     /**
      * @param  'warning'|'critical'|'info'  $severity
-     * @return array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string}
+     * @return array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string, reference_title: string, reference_url: string|null}
      */
     protected function hardeningRecommendation(
         string $severity,

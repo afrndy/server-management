@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Apache;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class KeepAlive extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Apache docs: KeepAlive', 'https://httpd.apache.org/docs/2.4/mod/core.html#keepalive');
+    }
+
     public function name(): string
     {
         return 'Apache KeepAlive';

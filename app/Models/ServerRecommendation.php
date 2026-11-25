@@ -41,6 +41,8 @@ class ServerRecommendation extends Model
         'recommended_value',
         'impact',
         'fix_command',
+        'reference_title',
+        'reference_url',
         'status',
         'exception_reason',
         'review_at',

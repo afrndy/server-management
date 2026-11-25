@@ -5,6 +5,7 @@ namespace App\Services\ConfigAudit\Checks\Php;
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
 use App\Services\ConfigAudit\Parsers\PhpRuntimeParser;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -46,6 +47,11 @@ abstract class IniHardening extends ConfigCheck
     public function pillar(): string
     {
         return 'security';
+    }
+
+    public function reference(): array
+    {
+        return Reference::link('OWASP PHP Configuration Cheat Sheet', Reference::OWASP_PHP_URL);
     }
 
     public function evaluate(ScanFacts $facts): ?Finding

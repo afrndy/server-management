@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -12,6 +13,11 @@ use App\Services\ConfigAudit\ScanFacts;
 class DangerousFunctions extends ConfigCheck
 {
     protected const FUNCTIONS = ['exec', 'passthru', 'shell_exec', 'system', 'popen', 'pcntl_exec'];
+
+    public function reference(): array
+    {
+        return Reference::link('OWASP PHP Configuration Cheat Sheet', Reference::OWASP_PHP_URL);
+    }
 
     public function name(): string
     {

@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Database;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -10,6 +11,15 @@ use App\Services\ConfigAudit\ScanFacts;
  */
 class PublicListener extends DatabaseCheck
 {
+    public function reference(): array
+    {
+        return match ($this->engine) {
+            'mysql' => Reference::link('MySQL manual: bind_address', 'https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_bind_address'),
+            'postgresql' => Reference::link('PostgreSQL docs: listen_addresses', 'https://www.postgresql.org/docs/current/runtime-config-connection.html'),
+            'redis' => Reference::link('Redis docs: security', Reference::REDIS_SECURITY_URL),
+        };
+    }
+
     public function name(): string
     {
         return match ($this->engine) {

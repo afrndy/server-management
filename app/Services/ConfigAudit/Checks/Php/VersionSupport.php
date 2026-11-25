@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 use Carbon\Carbon;
 
@@ -23,6 +24,11 @@ class VersionSupport extends ConfigCheck
     ];
 
     protected const WARN_DAYS_BEFORE_END = 180;
+
+    public function reference(): array
+    {
+        return Reference::link('PHP supported versions', 'https://www.php.net/supported-versions.php');
+    }
 
     public function name(): string
     {

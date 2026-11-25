@@ -109,6 +109,21 @@ class RecommendationControllerTest extends TestCase
             ->assertOk()->assertSee('Open Item')->assertSee('Fixed Item')->assertSee('Accepted Item');
     }
 
+    public function test_index_shows_the_source_of_each_recommendation(): void
+    {
+        $viewer = User::factory()->role('viewer')->create();
+        ServerRecommendation::factory()->create(['reference_title' => 'Nginx docs: server_tokens', 'reference_url' => 'https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens']);
+        ServerRecommendation::factory()->create(['reference_title' => 'Internal rule (no external standard): disk above 80%', 'reference_url' => null]);
+        ServerRecommendation::factory()->create(['reference_title' => 'Bad link', 'reference_url' => 'javascript:alert(1)']);
+
+        $this->actingAs($viewer)->get(route('recommendations.index'))
+            ->assertOk()
+            ->assertSee('href="https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens"', false)
+            ->assertSee('Internal rule (no external standard): disk above 80%')
+            ->assertSee('Bad link')
+            ->assertDontSee('javascript:alert(1)', false);
+    }
+
     public function test_remediation_script_leaves_out_fixed_and_accepted_findings(): void
     {
         $operator = User::factory()->role('operator')->create();

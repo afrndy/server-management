@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class SecurityHeaders extends WebServerCheck
@@ -17,6 +18,11 @@ class SecurityHeaders extends WebServerCheck
     ];
 
     protected const HSTS = 'max-age=31536000; includeSubDomains';
+
+    public function reference(): array
+    {
+        return Reference::link('OWASP Secure Headers Project', 'https://owasp.org/www-project-secure-headers/');
+    }
 
     public function name(): string
     {

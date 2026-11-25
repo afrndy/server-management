@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Apache;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class MpmMode extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Apache docs: Multi-Processing Modules (MPMs)', 'https://httpd.apache.org/docs/2.4/mpm.html');
+    }
+
     public function name(): string
     {
         return 'Apache MPM Mode';

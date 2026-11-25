@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Apache;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class VersionDisclosure extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Apache docs: ServerTokens', 'https://httpd.apache.org/docs/2.4/mod/core.html#servertokens');
+    }
+
     public function name(): string
     {
         return 'Apache Version Disclosure';

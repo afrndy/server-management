@@ -3,10 +3,16 @@
 namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class TlsProtocols extends WebServerCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Mozilla SSL Configuration Generator (Server Side TLS)', 'https://ssl-config.mozilla.org/');
+    }
+
     public function name(): string
     {
         return $this->label().' TLS Protocols';

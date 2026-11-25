@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Tls;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 use Carbon\Carbon;
 
@@ -12,6 +13,11 @@ use Carbon\Carbon;
  */
 class CertificateExpiry extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Let\'s Encrypt integration guide: renewal timing', 'https://letsencrypt.org/docs/integration-guide/');
+    }
+
     public function name(): string
     {
         return 'TLS Certificate Expiry';

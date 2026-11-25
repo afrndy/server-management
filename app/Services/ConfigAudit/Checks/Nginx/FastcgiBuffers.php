@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Nginx;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -11,6 +12,11 @@ use App\Services\ConfigAudit\ScanFacts;
  */
 class FastcgiBuffers extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Nginx docs: fastcgi_buffers', 'https://nginx.org/en/docs/http/ngx_http_fastcgi_module.html#fastcgi_buffers');
+    }
+
     public function name(): string
     {
         return 'Nginx FastCGI Buffers';

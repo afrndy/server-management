@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Nginx;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class ServerTokens extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Nginx docs: server_tokens', 'https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens');
+    }
+
     public function name(): string
     {
         return 'Nginx Version Disclosure';

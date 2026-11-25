@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class MemoryLimit extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('PHP manual: memory_limit', 'https://www.php.net/manual/en/ini.core.php#ini.memory-limit');
+    }
+
     public function name(): string
     {
         return 'PHP Memory Limit';

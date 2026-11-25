@@ -8,6 +8,7 @@ use App\Models\ServerLog;
 use App\Models\ServerRecommendation;
 use App\Models\ServerScan;
 use App\Services\ConfigAudit\ConfigAuditor;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -32,7 +33,7 @@ class RecommendationEngineService
      * Log-driven recommendations come from the server's current log snapshot, not from the scan,
      * so they are left out when an older scan is evaluated ($includeLogs = false).
      *
-     * @return array<int, array<string, string>>
+     * @return array<int, array<string, string|null>>
      */
     public function build(Server $server, ServerScan $scan, bool $includeLogs = true): array
     {
@@ -64,6 +65,7 @@ class RecommendationEngineService
                     'recommended_value' => 'Swap: 2048 MB (2 GB)',
                     'impact' => 'Prevents database crashing and maintains server stability under sudden high memory load.',
                     'fix_command' => "fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab && sysctl vm.swappiness=10",
+                    ...Reference::columns(Reference::internal('servers with 4 GB RAM or less get 2 GB swap as a buffer against the OOM killer')),
                 ];
             }
 
@@ -77,6 +79,7 @@ class RecommendationEngineService
                     'recommended_value' => 'Average utilization below 75%',
                     'impact' => 'Eliminates disk thrashing bottlenecks and reduces application response latency.',
                     'fix_command' => 'ps aux --sort=-%mem | head -n 10',
+                    ...Reference::columns(Reference::internal('RAM use above 85% leaves little room for traffic peaks')),
                 ];
             }
         }
@@ -94,6 +97,7 @@ class RecommendationEngineService
                 'impact' => 'Keeps the database, logs and uploads writable, so the server does not stop when the disk fills.',
                 'fix_command' => "df -h /; du -xh / --max-depth=2 2>/dev/null | sort -rh | head -n 20; journalctl --disk-usage\n"
                     .'# Common cleanups, check first: journalctl --vacuum-size=200M; '.($isRhel ? 'dnf clean all' : 'apt-get clean').'; old backups and rotated logs in /var/log',
+                ...Reference::columns(Reference::internal('warning above '.ServerScoringService::DISK_WARNING_PERCENT.'%, critical above '.ServerScoringService::DISK_CRITICAL_PERCENT.'% used')),
             ];
         }
 
@@ -111,11 +115,12 @@ class RecommendationEngineService
                 'category' => 'security',
                 'severity' => 'critical',
                 'title' => 'Disable Direct Root Login via SSH',
-                'description' => 'Direct SSH login as the "root" user is allowed. This is the primary target for automated brute-force attacks globally.',
+                'description' => 'Direct SSH login as the "root" user is allowed. "root" exists on every Linux server, so it is the account password-guessing bots try first.',
                 'current_value' => 'PermitRootLogin yes',
                 'recommended_value' => 'PermitRootLogin prohibit-password or no',
-                'impact' => 'Closes the biggest vulnerability for unauthorized root takeovers.',
+                'impact' => 'An attacker can no longer get full control of the server by guessing the root password.',
                 'fix_command' => $facts->sshDropInCommand(['PermitRootLogin' => 'prohibit-password']),
+                ...Reference::columns(Reference::cis('SSH root login is disabled')),
             ];
         }
 
@@ -124,10 +129,11 @@ class RecommendationEngineService
                 'category' => 'security',
                 'severity' => 'warning',
                 'title' => 'Change Default SSH Port (Port 22)',
-                'description' => 'SSH is operating on default port 22. Over 95% of automated bot scans target port 22.',
+                'description' => 'SSH is operating on default port 22, the port automated bots scan for SSH. A different port is not real protection (a port scan finds it), but it keeps most bot noise out of the logs.',
                 'current_value' => 'Port 22',
                 'recommended_value' => 'Port 2222 or custom port above 1024',
-                'impact' => 'Cuts 90%+ of automated brute-force attack noise in auth logs.',
+                'impact' => 'Fewer automated login attempts in the auth logs, so real attacks are easier to spot.',
+                ...Reference::columns(Reference::internal('log noise reduction; not required by CIS, key-only login is the real protection')),
                 'fix_command' => $isRhel
                     ? "# Ensure firewall AND SELinux permit the new port first!\n# firewall-cmd --permanent --add-port=2222/tcp && firewall-cmd --reload\n# semanage port -a -t ssh_port_t -p tcp 2222\n# sed -i 's/^[#[:space:]]*Port 22/Port 2222/' /etc/ssh/sshd_config && systemctl restart sshd"
                     : "# Ensure firewall permits the new port first!\n# ufw allow 2222/tcp\n# sed -i 's/^[#[:space:]]*Port 22/Port 2222/' /etc/ssh/sshd_config && systemctl restart ssh",
@@ -147,6 +153,7 @@ class RecommendationEngineService
                 'fix_command' => $isRhel
                     ? '(rpm -q firewalld >/dev/null 2>&1 || dnf install -y firewalld) && systemctl enable --now firewalld && firewall-cmd --permanent --add-port='.($ssh['port'] ?? 22).'/tcp && firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload'
                     : 'ufw default deny incoming && ufw default allow outgoing && ufw allow '.($ssh['port'] ?? 22).'/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable',
+                ...Reference::columns(Reference::cis('a host-based firewall is installed and active')),
             ];
         }
 
@@ -158,11 +165,12 @@ class RecommendationEngineService
                 'description' => 'Fail2ban service is inactive. The server lacks automatic IP banning against repeated failed authentication attempts.',
                 'current_value' => 'Fail2ban Inactive',
                 'recommended_value' => 'Fail2ban Active (Banning brute-force attackers)',
-                'impact' => 'Automatically bans malicious IPs for hours after 3-5 failed login attempts.',
+                'impact' => 'Automatically bans IP addresses that fail to log in repeatedly (by default 5 failures in 10 minutes).',
                 // fail2ban lives in EPEL on the RHEL family.
                 'fix_command' => $isRhel
                     ? 'dnf install -y epel-release && dnf install -y fail2ban && systemctl enable --now fail2ban'
                     : 'apt-get update && apt-get install -y fail2ban && systemctl enable --now fail2ban',
+                ...Reference::columns(Reference::link('Fail2ban project documentation', 'https://github.com/fail2ban/fail2ban')),
             ];
         }
 
@@ -179,8 +187,9 @@ class RecommendationEngineService
                         'description' => 'Web server logs recorded recurring 502 Bad Gateway incidents. Common cause: pm.max_children pool exhausted or PHP scripts dying before completion.',
                         'current_value' => $summary['bad_gateway_errors'].' 502 Incidents logged',
                         'recommended_value' => '0 502 Incidents (Optimize PHP-FPM pool)',
-                        'impact' => 'Eliminates visitor checkout failures and reduces bounce rates.',
+                        'impact' => 'Visitors stop getting 502 error pages.',
                         'fix_command' => "sed -i 's/^pm.max_children = .*/pm.max_children = 50/' ".($isRhel ? '/etc/php-fpm.d/www.conf' : '/etc/php/*/fpm/pool.d/www.conf')." 2>/dev/null && {$phpFpmRestart} 2>/dev/null",
+                        ...Reference::columns(Reference::link('PHP manual: FPM configuration (pm.max_children)', Reference::PHP_FPM_URL)),
                     ];
                 }
             }
@@ -195,8 +204,9 @@ class RecommendationEngineService
                         'description' => 'Recorded '.$summary['total_failed_logins'].' failed authentication attempts. Attackers are actively targeting root and common usernames.',
                         'current_value' => $summary['total_failed_logins'].' Failed Logins',
                         'recommended_value' => 'Enforce SSH Key Only (PasswordAuthentication no)',
-                        'impact' => 'Renders server completely immune to dictionary and password guessing attacks.',
+                        'impact' => 'Password guessing stops working: only holders of an authorized SSH key can log in.',
                         'fix_command' => $facts->sshDropInCommand(['PasswordAuthentication' => 'no']),
+                        ...Reference::columns(Reference::link('OpenSSH manual: sshd_config (PasswordAuthentication)', Reference::OPENSSH_URL)),
                     ];
                 }
             }
@@ -213,6 +223,7 @@ class RecommendationEngineService
                         'recommended_value' => '0 OOM Kills',
                         'impact' => 'Prevents database or web server crashes during traffic spikes.',
                         'fix_command' => "dmesg -T | grep -i 'killed process' | tail -n 10",
+                        ...Reference::columns(Reference::internal('any OOM kill in the system log is reported')),
                     ];
                 }
             }
@@ -232,12 +243,13 @@ class RecommendationEngineService
      * Recommendation for one issue found by the log analyzer.
      *
      * @param  array<string, mixed>  $issue
-     * @param  array{title: string, recommended: string, impact: string, fix: string}  $rule
-     * @return array<string, string>
+     * @param  array{title: string, recommended: string, impact: string, fix: string, reference?: array{title: string, url: string|null}}  $rule
+     * @return array<string, string|null>
      */
     protected function logIssueRecommendation(array $issue, array $rule): array
     {
         $count = max(1, (int) ($issue['count'] ?? 1));
+        $reference = $rule['reference'] ?? Reference::internal('incident found by the log analyzer; the fix depends on its cause');
 
         return [
             'category' => 'log_issue',
@@ -248,6 +260,7 @@ class RecommendationEngineService
             'recommended_value' => $rule['recommended'],
             'impact' => $rule['impact'],
             'fix_command' => $rule['fix'],
+            ...Reference::columns($reference),
         ];
     }
 
@@ -255,7 +268,9 @@ class RecommendationEngineService
      * What to recommend for each log issue type. Most fixes are inspection commands, because the
      * right change depends on the cause the operator finds in the log.
      *
-     * @return array{title: string, recommended: string, impact: string, fix: string}|null
+     * Rules without a reference get the internal log-analyzer reference.
+     *
+     * @return array{title: string, recommended: string, impact: string, fix: string, reference?: array{title: string, url: string|null}}|null
      */
     public static function logIssueRule(string $type, bool $isRhel): ?array
     {
@@ -294,6 +309,7 @@ class RecommendationEngineService
                 'recommended' => 'pm.max_children sized to RAM (see the PHP-FPM pool sizing recommendation)',
                 'impact' => 'Removes 502/504 errors caused by a full PHP worker pool.',
                 'fix' => "grep -rn '^pm.max_children' {$fpmPools} 2>/dev/null\n# Size it from free RAM divided by the average worker memory, then restart PHP-FPM.",
+                'reference' => Reference::link('PHP manual: FPM configuration (pm.max_children)', Reference::PHP_FPM_URL),
             ],
             'php_fpm_crashes' => [
                 'title' => 'Log Alert: PHP-FPM Workers Crashing',
@@ -366,6 +382,7 @@ class RecommendationEngineService
                 'recommended' => 'vm.overcommit_memory = 1',
                 'impact' => 'Lets Redis save its data under memory pressure.',
                 'fix' => "sysctl vm.overcommit_memory=1 && echo 'vm.overcommit_memory = 1' > /etc/sysctl.d/99-redis.conf",
+                'reference' => Reference::link('Redis docs: administration (vm.overcommit_memory)', 'https://redis.io/docs/latest/operate/oss_and_stack/management/admin/'),
             ],
             'redis_attack' => [
                 'title' => 'Log Alert: Redis Is Being Attacked',

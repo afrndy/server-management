@@ -251,4 +251,28 @@ class ConfigAuditorTest extends TestCase
         $this->assertSame('critical', $finding->status);
         $this->assertSame(15, $finding->deduction);
     }
+
+    public function test_every_check_names_its_guideline_with_an_https_link_or_as_an_internal_rule(): void
+    {
+        foreach ((new ConfigAuditor)->checks() as $check) {
+            $reference = $check->reference();
+
+            $this->assertNotSame('', $reference['title'], $check->name());
+            if ($reference['url'] === null) {
+                $this->assertStringStartsWith('Internal rule', $reference['title'], $check->name());
+            } else {
+                $this->assertStringStartsWith('https://', $reference['url'], $check->name());
+            }
+        }
+    }
+
+    public function test_recommendations_carry_the_reference_of_their_check(): void
+    {
+        $gzip = $this->audit(nginx: ['installed' => true, 'gzip_enabled' => false])['Nginx Gzip Compression'];
+        $remoteInclude = $this->audit(php: ['installed' => true, 'ini' => ['allow_url_include' => 'On']])['PHP Remote File Inclusion'];
+
+        $this->assertSame('Nginx docs: ngx_http_gzip_module', $gzip->recommendation['reference_title']);
+        $this->assertSame('https://nginx.org/en/docs/http/ngx_http_gzip_module.html', $gzip->recommendation['reference_url']);
+        $this->assertSame('OWASP PHP Configuration Cheat Sheet', $remoteInclude->recommendation['reference_title']);
+    }
 }

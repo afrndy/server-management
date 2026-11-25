@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Database;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -11,6 +12,11 @@ use App\Services\ConfigAudit\ScanFacts;
  */
 class SettingsReadable extends DatabaseCheck
 {
+    public function reference(): array
+    {
+        return Reference::internal('the database settings are needed to check it');
+    }
+
     public function name(): string
     {
         return match ($this->engine) {

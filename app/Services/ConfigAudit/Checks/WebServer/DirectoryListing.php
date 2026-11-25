@@ -3,10 +3,18 @@
 namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class DirectoryListing extends WebServerCheck
 {
+    public function reference(): array
+    {
+        return $this->server === 'nginx'
+            ? Reference::link('Nginx docs: autoindex', 'https://nginx.org/en/docs/http/ngx_http_autoindex_module.html')
+            : Reference::link('Apache docs: Options (Indexes)', 'https://httpd.apache.org/docs/2.4/mod/core.html#options');
+    }
+
     public function name(): string
     {
         return $this->label().' Directory Listing';

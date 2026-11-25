@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Nginx;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class ConfigurationTest extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Nginx docs: command-line parameters (nginx -t)', 'https://nginx.org/en/docs/switches.html');
+    }
+
     public function name(): string
     {
         return 'Nginx Configuration Test';

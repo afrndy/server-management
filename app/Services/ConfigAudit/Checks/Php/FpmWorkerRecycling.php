@@ -4,11 +4,17 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class FpmWorkerRecycling extends ConfigCheck
 {
     protected const RECOMMENDED_MAX_REQUESTS = 500;
+
+    public function reference(): array
+    {
+        return Reference::link('PHP manual: FPM configuration (pm.max_requests)', Reference::PHP_FPM_URL);
+    }
 
     public function name(): string
     {

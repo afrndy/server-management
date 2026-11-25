@@ -125,6 +125,9 @@
                     <div class="muted">Now</div><div>{{ $recommendation->current_value }}</div>
                     <div class="muted">Recommended</div><div>{{ $recommendation->recommended_value }}</div>
                     <div class="muted">Benefit</div><div>{{ $recommendation->impact }}</div>
+                    @if($recommendation->reference_title)
+                        <div class="muted">Source</div><div>{{ $recommendation->reference_title }}@if($recommendation->reference_url) ({{ $recommendation->reference_url }})@endif</div>
+                    @endif
                 </div>
             </div>
         @empty

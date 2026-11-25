@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -11,6 +12,11 @@ use App\Services\ConfigAudit\ScanFacts;
  */
 class FpmPoolConfiguration extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::internal('php-fpm -tt is needed to read the pool settings');
+    }
+
     public function name(): string
     {
         return 'PHP-FPM Pool Configuration';

@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Database;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -14,6 +15,11 @@ class RedisPassword extends DatabaseCheck
     public function __construct()
     {
         parent::__construct('redis');
+    }
+
+    public function reference(): array
+    {
+        return Reference::link('Redis docs: security', Reference::REDIS_SECURITY_URL);
     }
 
     public function name(): string

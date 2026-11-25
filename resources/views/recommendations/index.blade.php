@@ -117,6 +117,8 @@
                             <i class="ri-line-chart-line me-1"></i> <strong>Performance / Security Impact:</strong> {{ $rec->impact }}
                         </div>
 
+                        @include('recommendations.partials.reference')
+
                         @if($rec->fix_command)
                             <div>
                                 <div class="d-flex justify-content-between align-items-center mb-1">

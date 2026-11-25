@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Apache;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class Compression extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Apache docs: mod_deflate', 'https://httpd.apache.org/docs/2.4/mod/mod_deflate.html');
+    }
+
     public function name(): string
     {
         return 'Apache Compression';

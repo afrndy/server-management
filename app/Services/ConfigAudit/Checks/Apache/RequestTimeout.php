@@ -4,11 +4,17 @@ namespace App\Services\ConfigAudit\Checks\Apache;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class RequestTimeout extends ConfigCheck
 {
     protected const RECOMMENDED_SECONDS = 60;
+
+    public function reference(): array
+    {
+        return Reference::link('Apache docs: mod_reqtimeout', 'https://httpd.apache.org/docs/2.4/mod/mod_reqtimeout.html');
+    }
 
     public function name(): string
     {

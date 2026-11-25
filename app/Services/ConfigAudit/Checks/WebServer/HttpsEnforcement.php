@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\WebServer;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 use App\Services\PrivilegedCommandRunner;
 
@@ -11,6 +12,11 @@ use App\Services\PrivilegedCommandRunner;
  */
 class HttpsEnforcement extends WebServerCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('OWASP Transport Layer Security Cheat Sheet', 'https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html');
+    }
+
     public function name(): string
     {
         return $this->label().' HTTPS Enforcement';

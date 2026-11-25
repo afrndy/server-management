@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Nginx;
 
 use App\Services\ConfigAudit\Checks\WebServer\WebServerCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -14,6 +15,11 @@ class HiddenFiles extends WebServerCheck
     public function __construct()
     {
         parent::__construct('nginx');
+    }
+
+    public function reference(): array
+    {
+        return Reference::link('OWASP WSTG: Review Old Backup and Unreferenced Files for Sensitive Information', 'https://wstg.owasp.org/latest/');
     }
 
     public function name(): string

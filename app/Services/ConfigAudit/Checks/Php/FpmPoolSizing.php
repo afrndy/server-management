@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -16,6 +17,11 @@ class FpmPoolSizing extends ConfigCheck
      * Per-worker estimate when no FPM worker was running during the scan.
      */
     public const FALLBACK_WORKER_MB = 64;
+
+    public function reference(): array
+    {
+        return Reference::link('PHP manual: FPM configuration (pm.max_children)', Reference::PHP_FPM_URL);
+    }
 
     public function name(): string
     {

@@ -23,6 +23,13 @@ abstract class ConfigCheck
      */
     abstract public function evaluate(ScanFacts $facts): ?Finding;
 
+    /**
+     * The guideline this rule follows, stored with every recommendation it makes.
+     *
+     * @return array{title: string, url: string|null}
+     */
+    abstract public function reference(): array;
+
     protected function passed(string $detail): Finding
     {
         return new Finding($this->name(), $this->pillar(), 'passed', 0, $detail);
@@ -30,7 +37,7 @@ abstract class ConfigCheck
 
     /**
      * @param  'warning'|'critical'  $status
-     * @param  array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string}  $recommendation
+     * @param  array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string, reference_title: string, reference_url: string|null}  $recommendation
      */
     protected function failed(string $status, int $deduction, string $detail, array $recommendation): Finding
     {
@@ -40,7 +47,7 @@ abstract class ConfigCheck
     /**
      * Worth improving, but not wrong enough to cost points.
      *
-     * @param  array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string}  $recommendation
+     * @param  array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string, reference_title: string, reference_url: string|null}  $recommendation
      */
     protected function advisory(string $detail, array $recommendation): Finding
     {
@@ -67,7 +74,7 @@ abstract class ConfigCheck
     }
 
     /**
-     * @return array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string}
+     * @return array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string, reference_title: string, reference_url: string|null}
      */
     protected function recommendation(
         string $category,
@@ -88,6 +95,7 @@ abstract class ConfigCheck
             'recommended_value' => $recommendedValue,
             'impact' => $impact,
             'fix_command' => $fixCommand,
+            ...Reference::columns($this->reference()),
         ];
     }
 }

@@ -11,7 +11,7 @@ final class Finding
     /**
      * @param  'performance'|'security'  $pillar
      * @param  'passed'|'info'|'warning'|'critical'|'unknown'  $status
-     * @param  array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string}|null  $recommendation
+     * @param  array{category: string, severity: string, title: string, description: string, current_value: string, recommended_value: string, impact: string, fix_command: string, reference_title: string, reference_url: string|null}|null  $recommendation
      */
     public function __construct(
         public readonly string $name,

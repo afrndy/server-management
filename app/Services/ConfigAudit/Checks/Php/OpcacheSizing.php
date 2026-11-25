@@ -4,6 +4,7 @@ namespace App\Services\ConfigAudit\Checks\Php;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -15,6 +16,11 @@ class OpcacheSizing extends ConfigCheck
     protected const MIN_MEMORY_MB = 128;
 
     protected const MIN_FILES = 10000;
+
+    public function reference(): array
+    {
+        return Reference::link('PHP manual: OPcache runtime configuration', 'https://www.php.net/manual/en/opcache.configuration.php');
+    }
 
     public function name(): string
     {

@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Nginx;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class GzipCompression extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Nginx docs: ngx_http_gzip_module', 'https://nginx.org/en/docs/http/ngx_http_gzip_module.html');
+    }
+
     public function name(): string
     {
         return 'Nginx Gzip Compression';

@@ -409,19 +409,6 @@
                     </a>
                 </li>
 
-                <li class="menu-title">Audit Engine</li>
-                <li>
-                    <a href="{{ route('servers.index') }}" class="nav-link-custom">
-                        <i class="ri-shield-check-line"></i>
-                        <span>Security &amp; SSH Audit</span>
-                    </a>
-                </li>
-                <li>
-                    <a href="{{ route('servers.index') }}" class="nav-link-custom">
-                        <i class="ri-file-list-3-line"></i>
-                        <span>Web &amp; System Log Analyzer</span>
-                    </a>
-                </li>
                 @can('manage-users')
                 <li class="menu-title">Administration</li>
                 <li>

@@ -140,6 +140,32 @@ class RecommendationEngineServiceTest extends TestCase
         $this->assertSame(0, ServerRecommendation::where('server_id', $server->id)->where('category', 'resource')->count());
     }
 
+    public function test_findings_store_their_guideline_and_internal_rules_say_so(): void
+    {
+        $server = Server::factory()->create();
+        ServerLog::create([
+            'server_id' => $server->id, 'log_type' => 'syslog', 'file_path' => '/var/log/syslog',
+            'parsed_issues' => [['type' => 'service_failures', 'level' => 'warning', 'count' => 2, 'message' => 'Units failed']],
+        ]);
+        $scan = $this->scanWith($server, firewallActive: false, ramUsedMb: 7500);
+        $scan->update(['ssh_config' => ['permit_root_login' => 'no', 'port' => 22, 'is_default_port' => true]]);
+
+        app(RecommendationEngineService::class)->generate($server, $scan);
+
+        $firewall = $this->firewallRecommendation($server);
+        $this->assertSame('CIS Benchmark for Linux: a host-based firewall is installed and active', $firewall->reference_title);
+        $this->assertSame('https://www.cisecurity.org/cis-benchmarks', $firewall->reference_url);
+
+        $internal = ServerRecommendation::where('server_id', $server->id)
+            ->where(fn ($query) => $query->whereIn('category', ['resource', 'log_issue'])->orWhere('rule_key', 'security:change-default-ssh-port'))
+            ->get();
+        $this->assertCount(3, $internal);
+        foreach ($internal as $finding) {
+            $this->assertStringStartsWith('Internal rule (no external standard):', $finding->reference_title, $finding->title);
+            $this->assertNull($finding->reference_url);
+        }
+    }
+
     public function test_rhel_server_gets_firewalld_fix_instead_of_ufw(): void
     {
         $server = Server::factory()->create();

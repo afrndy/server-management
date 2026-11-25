@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Database;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -13,6 +14,11 @@ class MysqlAnonymousUsers extends DatabaseCheck
     public function __construct()
     {
         parent::__construct('mysql');
+    }
+
+    public function reference(): array
+    {
+        return Reference::link('MySQL manual: mysql_secure_installation', 'https://dev.mysql.com/doc/refman/8.4/en/mysql-secure-installation.html');
     }
 
     public function name(): string

@@ -4,10 +4,16 @@ namespace App\Services\ConfigAudit\Checks\Apache;
 
 use App\Services\ConfigAudit\ConfigCheck;
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 class TraceMethod extends ConfigCheck
 {
+    public function reference(): array
+    {
+        return Reference::link('Apache docs: TraceEnable', 'https://httpd.apache.org/docs/2.4/mod/core.html#traceenable');
+    }
+
     public function name(): string
     {
         return 'Apache TRACE Method';

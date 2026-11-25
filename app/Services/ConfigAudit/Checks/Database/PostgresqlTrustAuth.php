@@ -3,6 +3,7 @@
 namespace App\Services\ConfigAudit\Checks\Database;
 
 use App\Services\ConfigAudit\Finding;
+use App\Services\ConfigAudit\Reference;
 use App\Services\ConfigAudit\ScanFacts;
 
 /**
@@ -13,6 +14,11 @@ class PostgresqlTrustAuth extends DatabaseCheck
     public function __construct()
     {
         parent::__construct('postgresql');
+    }
+
+    public function reference(): array
+    {
+        return Reference::link('PostgreSQL docs: trust authentication', 'https://www.postgresql.org/docs/current/auth-trust.html');
     }
 
     public function name(): string
