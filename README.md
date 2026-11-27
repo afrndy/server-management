@@ -152,7 +152,7 @@ Sign in as `admin@admin.com` with the `ADMIN_SEED_PASSWORD` from step 4, then ch
 
 ## 🐳 Deploy with Docker Compose (production)
 
-The repository ships a production stack in `compose.yaml`:
+The repository ships a production stack in `docker-compose.yml`:
 
 | Container | What it does |
 |---|---|
@@ -203,7 +203,7 @@ SESSION_SECURE_COOKIE=true          # cookies only over HTTPS
 LOG_LEVEL=warning
 ```
 
-`compose.yaml` itself sets `APP_ENV=production`, `APP_DEBUG=false`, `LOG_CHANNEL=stderr` and the database host, so you do not need to change `DB_HOST`. Mail and alert settings (`MAIL_*`, `ALERT_*`) work the same as without Docker.
+`docker-compose.yml` itself sets `APP_ENV=production`, `APP_DEBUG=false`, `LOG_CHANNEL=stderr` and the database host, so you do not need to change `DB_HOST`. Mail and alert settings (`MAIL_*`, `ALERT_*`) work the same as without Docker.
 
 A random password can be made with `openssl rand -base64 24`.
 
