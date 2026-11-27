@@ -77,11 +77,37 @@ Zero-agent inspection running securely over SSH:
 
 ## 🛠️ Installation & Getting Started
 
+For a production server, use [Docker Compose](#-deploy-with-docker-compose-production) instead. The steps below are for running the app on your own machine.
+
 ### Prerequisites:
-- PHP >= 8.2 (with `pdo_mysql`, `openssl`, `mbstring`, `curl` extensions enabled)
+- PHP 8.3 or newer (with `pdo_mysql`, `openssl`, `mbstring`, `curl` extensions enabled)
+- [Composer](https://getcomposer.org/)
 - MySQL / MariaDB Server (port 3306)
 
-### Database Configuration (`.env`):
+Node.js is not needed: the dashboard loads its CSS and JavaScript without a build step.
+
+### 1. Get the code and install dependencies
+```bash
+git clone <your repository URL> server-management
+cd server-management
+composer install
+```
+
+### 2. Create `.env` and the application key
+```bash
+cp .env.example .env
+php artisan key:generate
+```
+On Windows `cmd`, use `copy .env.example .env` instead of `cp`.
+
+> **Keep `APP_KEY` safe and never change it.** Saved SSH passwords, private keys and 2FA secrets are encrypted with it. If it is lost or replaced, every stored server credential becomes unreadable.
+
+### 3. Configure the database
+Create an empty database, for example:
+```sql
+CREATE DATABASE server_management CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+Then set the connection in `.env`:
 ```env
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
@@ -91,12 +117,20 @@ DB_USERNAME=root
 DB_PASSWORD=
 ```
 
-### Running the Application:
-Simply execute the **`start-app.bat`** script in the project root:
+### 4. Create the tables and the first administrator
+Replace every `changeme` value in `.env`. Set `ADMIN_SEED_PASSWORD` to at least 10 characters with letters and numbers, then run:
+```bash
+php artisan migrate
+php artisan db:seed --class=UserSeeder
+```
+This creates the `admin` and `admin@admin.com` accounts. The seeder stops if the variable is missing or too weak.
+
+### 5. Running the Application:
+On Windows, execute the **`start-app.bat`** script in the project root:
 ```cmd
 start-app.bat
 ```
-*This script starts MariaDB, the queue worker, the scheduler and the web server.*
+*This script starts MariaDB, the queue worker, the scheduler and the web server. It expects MariaDB at `D:\mariadb`; edit the path in the script if yours is elsewhere, or start MySQL yourself first.*
 
 Scans run in the **queue worker**, not in the web server. Without a worker, scans stay in *Queued*. To start each part by hand, use separate terminals:
 ```cmd
@@ -112,7 +146,7 @@ http://127.0.0.1:8000
 ```
 
 ### 🔐 Login:
-Set `ADMIN_SEED_PASSWORD` in `.env`, then run `php artisan db:seed --class=UserSeeder`. This creates the `admin` and `admin@admin.com` accounts. The seeder stops if the variable is missing or too weak: passwords need at least 10 characters with letters and numbers. Two-factor authentication (TOTP) can be enabled from *Account Security*.
+Sign in as `admin@admin.com` with the `ADMIN_SEED_PASSWORD` from step 4, then change the password. Two-factor authentication (TOTP) can be enabled from *Account Security*.
 
 ---
 
