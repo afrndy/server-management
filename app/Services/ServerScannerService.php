@@ -13,6 +13,7 @@ use App\Services\ConfigAudit\Parsers\NginxConfigParser;
 use App\Services\ConfigAudit\Parsers\PhpRuntimeParser;
 use Carbon\Carbon;
 use Exception;
+use Illuminate\Support\Facades\DB;
 
 class ServerScannerService
 {
@@ -155,46 +156,54 @@ class ServerScannerService
                 'security' => $audit['security_score'],
             ];
 
-            // Save Scan
-            $scan = ServerScan::create([
-                'server_id' => $server->id,
-                'scanned_at' => Carbon::now(),
-                'system_config' => $parsedSystem,
-                'nginx_config' => $parsedNginx,
-                'apache_config' => $parsedApache,
-                'php_config' => $parsedPhp,
-                'database_config' => $parsedDatabase,
-                'hardening_config' => $parsedHardening,
-                'ssh_config' => $parsedSsh,
-                'security_config' => $parsedSecurity,
-                'raw_output' => $raw,
-                'performance_score' => $scores['performance'],
-                'security_score' => $scores['security'],
-                'privilege_method' => $privilege['method'],
-                'privilege_error' => $privilege['message'],
-                'incomplete_checks' => $incompleteChecks,
-            ]);
+            // Save everything in one transaction: a failure part-way leaves the previous scan, logs
+            // and recommendations as they were instead of a mix of old and new.
+            $scan = DB::transaction(function () use ($server, $parsedSystem, $parsedNginx, $parsedApache, $parsedPhp, $parsedDatabase, $parsedHardening, $parsedSsh, $parsedSecurity, $raw, $scores, $privilege, $incompleteChecks, $webServerType, $logResult): ServerScan {
+                // Latest log snapshots (read during the "logs" stage, saved only now)
+                $this->logAnalyzer->replaceServerLogs($server, $logResult['entries']);
 
-            // Update Server summary
-            $server->update([
-                'status' => 'online',
-                'last_scanned_at' => Carbon::now(),
-                'last_error' => null,
-                'os_info' => $parsedSystem['os_name'] ?? 'Linux',
-                'cpu_cores' => $parsedSystem['cpu_cores'] ?? 1,
-                'ram_total_mb' => $parsedSystem['ram_total_mb'] ?? 0,
-                'ram_used_mb' => $parsedSystem['ram_used_mb'] ?? 0,
-                'disk_total_gb' => $parsedSystem['disk_total_gb'] ?? 0,
-                'disk_used_gb' => $parsedSystem['disk_used_gb'] ?? 0,
-                'load_average' => $parsedSystem['load_average'] ?? 'N/A',
-                'uptime' => $parsedSystem['uptime'] ?? 'N/A',
-                'web_server_type' => $webServerType,
-                'performance_score' => $scores['performance'],
-                'security_score' => $scores['security'],
-            ]);
+                $scan = ServerScan::create([
+                    'server_id' => $server->id,
+                    'scanned_at' => Carbon::now(),
+                    'system_config' => $parsedSystem,
+                    'nginx_config' => $parsedNginx,
+                    'apache_config' => $parsedApache,
+                    'php_config' => $parsedPhp,
+                    'database_config' => $parsedDatabase,
+                    'hardening_config' => $parsedHardening,
+                    'ssh_config' => $parsedSsh,
+                    'security_config' => $parsedSecurity,
+                    'raw_output' => $raw,
+                    'performance_score' => $scores['performance'],
+                    'security_score' => $scores['security'],
+                    'privilege_method' => $privilege['method'],
+                    'privilege_error' => $privilege['message'],
+                    'incomplete_checks' => $incompleteChecks,
+                ]);
 
-            // Generate Recommendations based on scan & logs
-            $this->recommendationEngine->generate($server, $scan);
+                // Update Server summary
+                $server->update([
+                    'status' => 'online',
+                    'last_scanned_at' => Carbon::now(),
+                    'last_error' => null,
+                    'os_info' => $parsedSystem['os_name'] ?? 'Linux',
+                    'cpu_cores' => $parsedSystem['cpu_cores'] ?? 1,
+                    'ram_total_mb' => $parsedSystem['ram_total_mb'] ?? 0,
+                    'ram_used_mb' => $parsedSystem['ram_used_mb'] ?? 0,
+                    'disk_total_gb' => $parsedSystem['disk_total_gb'] ?? 0,
+                    'disk_used_gb' => $parsedSystem['disk_used_gb'] ?? 0,
+                    'load_average' => $parsedSystem['load_average'] ?? 'N/A',
+                    'uptime' => $parsedSystem['uptime'] ?? 'N/A',
+                    'web_server_type' => $webServerType,
+                    'performance_score' => $scores['performance'],
+                    'security_score' => $scores['security'],
+                ]);
+
+                // Generate Recommendations based on scan & logs
+                $this->recommendationEngine->generate($server, $scan);
+
+                return $scan;
+            });
 
             return $scan;
 
@@ -204,7 +213,8 @@ class ServerScannerService
         } catch (Exception $e) {
             $server->update([
                 'status' => 'error',
-                'last_error' => $e->getMessage(),
+                // Shown to every role: never raw database or code errors.
+                'last_error' => UserFacingError::message($e),
             ]);
             throw $e;
         } finally {

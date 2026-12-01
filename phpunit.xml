@@ -32,5 +32,9 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Tests that need it turn the admin 2FA requirement on themselves. -->
+        <env name="REQUIRE_ADMIN_2FA" value="false"/>
+        <!-- No login timebox delay in tests (production default: 500 ms). -->
+        <env name="AUTH_TIMEBOX_MICROSECONDS" value="0"/>
     </php>
 </phpunit>

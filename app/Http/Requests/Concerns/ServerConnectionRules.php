@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Concerns;
 
+use App\Rules\SshTarget;
+
 /**
  * Rules shared by the add/edit server forms and the live SSH test.
  */
@@ -16,6 +18,16 @@ trait ServerConnectionRules
     protected function sshUsernameRules(): array
     {
         return ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9._@-]+\$?$/'];
+    }
+
+    /**
+     * Host name or IP the app connects to; see SshTarget for what is refused.
+     *
+     * @return array<int, mixed>
+     */
+    protected function hostRules(): array
+    {
+        return ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-:\[\]]+$/', new SshTarget];
     }
 
     /**

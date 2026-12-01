@@ -41,6 +41,8 @@ return [
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
+            // "Remember me" lifetime in minutes (framework default is 400 days). Accounts here reach root on servers.
+            'remember' => (int) env('AUTH_REMEMBER_MINUTES', 60 * 24 * 7),
         ],
     ],
 
@@ -113,5 +115,30 @@ return [
     */
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Login Timebox
+    |--------------------------------------------------------------------------
+    |
+    | A failed login always takes at least this many microseconds. It must be
+    | longer than one password hash check, otherwise a wrong password for an
+    | existing account answers slower than an unknown name and gives it away.
+    |
+    */
+
+    'timebox_duration' => (int) env('AUTH_TIMEBOX_MICROSECONDS', 500000),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Two-Factor Authentication For Admins
+    |--------------------------------------------------------------------------
+    |
+    | When on, an admin without 2FA is sent to Account Security on every page
+    | until it is set up (EnsureAdminHasTwoFactor middleware).
+    |
+    */
+
+    'require_admin_two_factor' => (bool) env('REQUIRE_ADMIN_2FA', true),
 
 ];

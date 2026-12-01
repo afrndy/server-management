@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -114,6 +115,53 @@ class TwoFactorAuthenticator
         }
 
         return null;
+    }
+
+    /**
+     * Check and use up a second-factor code for $user: a TOTP code (its step is stored so it cannot be
+     * replayed) or a recovery code (removed). The user row is locked while checking, so two parallel
+     * requests can never both succeed with the same code.
+     *
+     * @param  'totp'|'recovery_code'|null  $kind  null: a 6-digit code is TOTP, anything else a recovery code
+     * @return 'totp'|'recovery_code'|null the kind that was accepted, or null
+     */
+    public function consumeCode(User $user, string $code, ?string $kind = null): ?string
+    {
+        $kind ??= preg_match('/^\s*\d{'.self::DIGITS.'}\s*$/', $code) ? 'totp' : 'recovery_code';
+
+        $accepted = DB::transaction(function () use ($user, $code, $kind): ?array {
+            $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+            if (! $locked || ! $locked->hasTwoFactorEnabled()) {
+                return null;
+            }
+
+            if ($kind === 'recovery_code') {
+                $remaining = $this->useRecoveryCode($locked->two_factor_recovery_codes ?? [], $code);
+                if ($remaining === null) {
+                    return null;
+                }
+                $locked->forceFill(['two_factor_recovery_codes' => $remaining])->save();
+
+                return ['two_factor_recovery_codes' => $remaining];
+            }
+
+            $step = $this->verify($locked->two_factor_secret, $code, $locked->two_factor_last_used_step);
+            if ($step === null) {
+                return null;
+            }
+            $locked->forceFill(['two_factor_last_used_step' => $step])->save();
+
+            return ['two_factor_last_used_step' => $step];
+        });
+
+        if ($accepted === null) {
+            return null;
+        }
+
+        // Keep the caller's instance in step with the row.
+        $user->forceFill($accepted)->syncOriginalAttributes(array_keys($accepted));
+
+        return $kind;
     }
 
     protected function codeForStep(string $secret, int $step): string

@@ -110,9 +110,18 @@ class AccountSecurityController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $request->validate(['password' => 'required|current_password']);
+        $request->validate([
+            'password' => 'required|current_password',
+            'code' => 'nullable|string|max:20',
+        ]);
 
         $wasEnabled = $user->hasTwoFactorEnabled();
+
+        // A stolen password alone (or an unattended session) must not be enough to switch the second factor off.
+        if ($wasEnabled && ! $this->provesSecondFactor($user, (string) $request->input('code'))) {
+            return back()->withErrors(['code' => 'Enter a current authentication code (or a recovery code) to disable two-factor authentication.']);
+        }
+
         $user->disableTwoFactor();
 
         if ($wasEnabled) {
@@ -123,11 +132,26 @@ class AccountSecurityController extends Controller
     }
 
     /**
+     * A current TOTP code (not replayed) or an unused recovery code, consumed atomically.
+     */
+    protected function provesSecondFactor(User $user, string $code): bool
+    {
+        $code = trim($code);
+        if ($code === '') {
+            return false;
+        }
+
+        return $this->twoFactor->consumeCode($user, $code) !== null;
+    }
+
+    /**
      * Admin: remove 2FA from another account (lost phone and no recovery codes).
      */
     public function adminReset(Request $request, User $user)
     {
         $user->disableTwoFactor();
+        // The reset is for a lost phone, possibly a compromised account: sign it out everywhere.
+        $user->endSessions();
         $this->audit->log('auth.2fa_reset_by_admin', "Reset two-factor authentication for {$user->email}", metadata: ['user_id' => $user->id]);
 
         return back()->with('success', "Two-factor authentication was removed from {$user->name}. They can set it up again after signing in.");

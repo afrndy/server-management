@@ -5,11 +5,77 @@ namespace Tests\Feature\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Js;
 use Tests\TestCase;
 
 class UserControllerTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_new_password_signs_the_user_out_everywhere(): void
+    {
+        config(['session.driver' => 'database']);
+        $admin = User::factory()->create();
+        $user = User::factory()->role('operator')->create(['remember_token' => 'old-remember-token']);
+        DB::table('sessions')->insert(['id' => 'attacker-session', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp]);
+
+        $this->actingAs($admin)->put(route('users.update', $user), [
+            'name' => $user->name,
+            'email' => $user->email,
+            'role' => 'operator',
+            'status' => 'active',
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ])->assertRedirect(route('users.index'));
+
+        $this->assertNotSame('old-remember-token', $user->fresh()->remember_token);
+        $this->assertDatabaseMissing('sessions', ['id' => 'attacker-session']);
+    }
+
+    public function test_name_with_markup_is_rejected(): void
+    {
+        $admin = User::factory()->create();
+
+        $this->actingAs($admin)->post(route('users.store'), [
+            'name' => "x');alert(1)//<script>",
+            'email' => 'new@example.com',
+            'role' => 'viewer',
+            'status' => 'active',
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ])->assertSessionHasErrors('name');
+
+        $this->assertDatabaseMissing('users', ['email' => 'new@example.com']);
+    }
+
+    public function test_user_name_is_escaped_inside_the_delete_confirm_handler(): void
+    {
+        $admin = User::factory()->create();
+        User::factory()->create(['name' => "O'Brien\"x"]);
+
+        $response = $this->actingAs($admin)->get(route('users.index'))->assertOk();
+
+        $response->assertDontSee("user \\'O'Brien", false);
+        $response->assertSee('confirm('.Js::from("Are you sure you want to delete user 'O'Brien\"x'?")->toHtml().')', false);
+    }
+
+    public function test_refused_self_demotion_does_not_keep_the_typed_password(): void
+    {
+        $admin = User::factory()->create();
+
+        $this->actingAs($admin)->from(route('users.edit', $admin))->put(route('users.update', $admin), [
+            'name' => $admin->name,
+            'email' => $admin->email,
+            'role' => 'viewer',
+            'status' => 'active',
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ]);
+
+        $this->assertArrayNotHasKey('password', session()->getOldInput());
+        $this->assertSame('viewer', session()->getOldInput('role'));
+    }
 
     public function test_admin_cannot_remove_own_admin_role(): void
     {

@@ -13,6 +13,7 @@ use App\Models\AuditLog;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\ScanCanceller;
+use App\Services\ServerLogAnalyzerService;
 use App\Services\SshService;
 use Exception;
 use Illuminate\Http\Request;
@@ -27,7 +28,8 @@ class ServerController extends Controller
 
     public function __construct(
         protected SshService $sshService,
-        protected AuditLogger $audit
+        protected AuditLogger $audit,
+        protected ServerLogAnalyzerService $logAnalyzer
     ) {}
 
     public function index(Request $request)
@@ -62,9 +64,22 @@ class ServerController extends Controller
     public function store(StoreServerRequest $request)
     {
         $server = Server::create($this->normalizePrivilegeFields($request->validated(), $request));
+
+        // The key the operator saw in the "Test connection" before saving becomes the trusted key,
+        // so the first scan does not trust whatever key is presented then.
+        $testedHostKey = $this->takeTestedHostKey($request, $server->ip_address, (int) $server->ssh_port);
+        if ($testedHostKey) {
+            $server->forceFill([
+                'ssh_host_key_algorithm' => $testedHostKey['algorithm'],
+                'ssh_host_key_fingerprint' => $testedHostKey['fingerprint'],
+                'ssh_host_key_trusted_at' => now(),
+            ])->save();
+        }
+
         $this->audit->log('server.created', "Added server {$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}", $server, [
             'auth_type' => $server->auth_type,
             'privilege_mode' => $server->privilege_mode,
+            'host_key_from_test' => $testedHostKey['fingerprint'] ?? null,
         ]);
 
         if ($request->boolean('auto_scan')) {
@@ -197,18 +212,51 @@ class ServerController extends Controller
         $existing = ! empty($validated['server_id']) ? Server::find($validated['server_id']) : null;
         $this->auditConnectionTest($existing, $res, "{$validated['ssh_username']}@{$validated['ip_address']}:{$validated['ssh_port']}");
 
+        // Remember the key seen here (server side, in the session) so saving the new server can pin it.
+        if ($res['success'] && ! empty($res['host_key'])) {
+            $request->session()->put($this->testedHostKeySessionKey(trim($validated['ip_address']), (int) $validated['ssh_port']), [
+                ...$res['host_key'],
+                'tested_at' => now()->timestamp,
+            ]);
+        }
+
         return response()->json($res);
     }
 
+    protected function testedHostKeySessionKey(string $host, int $port): string
+    {
+        return 'tested_host_keys.'.hash('sha256', strtolower($host).':'.$port);
+    }
+
     /**
-     * @param  array{success: bool, message: string}  $result
+     * The host key from a successful connection test of this host:port in the last hour, if any (used once).
+     *
+     * @return array{algorithm: string, fingerprint: string}|null
+     */
+    protected function takeTestedHostKey(Request $request, string $host, int $port): ?array
+    {
+        $tested = $request->session()->pull($this->testedHostKeySessionKey($host, $port));
+
+        if (! is_array($tested) || ($tested['tested_at'] ?? 0) < now()->subHour()->timestamp) {
+            return null;
+        }
+
+        return ['algorithm' => (string) $tested['algorithm'], 'fingerprint' => (string) $tested['fingerprint']];
+    }
+
+    /**
+     * @param  array{success: bool, message: string, host_key_mismatch?: array{expected: string, actual: string}}  $result
      */
     protected function auditConnectionTest(?Server $server, array $result, ?string $target = null): void
     {
         $target ??= $server ? "{$server->ssh_username}@{$server->ip_address}:{$server->ssh_port}" : 'unknown';
 
-        if (! $result['success'] && str_contains($result['message'], 'has CHANGED')) {
-            $this->audit->log('security.host_key_mismatch', $result['message'], $server, ['target' => $target]);
+        if (isset($result['host_key_mismatch'])) {
+            // AuditLogger also sends the alert for this action.
+            $this->audit->log('security.host_key_mismatch', $result['message'], $server, [
+                'target' => $target,
+                ...$result['host_key_mismatch'],
+            ]);
 
             return;
         }
@@ -301,22 +349,33 @@ class ServerController extends Controller
     }
 
     /**
-     * Forget the trusted SSH host key (after a legitimate reinstall / key rotation).
-     * The next connection trusts whatever key the server presents.
+     * Replace the trusted SSH host key (after a legitimate reinstall / key rotation).
+     * With the new fingerprint given (checked on the server console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub)
+     * only that key is accepted; without it, the key presented on the next connection is trusted.
      */
-    public function resetHostKey(Server $server)
+    public function resetHostKey(Request $request, Server $server)
     {
+        $validated = $request->validate([
+            'expected_fingerprint' => ['nullable', 'string', 'max:100', 'regex:/^SHA256:[A-Za-z0-9+\/]{43}=?$/'],
+        ], [
+            'expected_fingerprint.regex' => 'The fingerprint must look like SHA256:… (as printed by ssh-keygen -lf).',
+        ]);
+        $expected = isset($validated['expected_fingerprint']) ? rtrim($validated['expected_fingerprint'], '=') : null;
+
         $this->audit->log('server.host_key_reset', "Cleared trusted host key {$server->ssh_host_key_fingerprint}", $server, [
             'previous_fingerprint' => $server->ssh_host_key_fingerprint,
+            'new_fingerprint' => $expected,
         ]);
 
         $server->update([
             'ssh_host_key_algorithm' => null,
-            'ssh_host_key_fingerprint' => null,
-            'ssh_host_key_trusted_at' => null,
+            'ssh_host_key_fingerprint' => $expected,
+            'ssh_host_key_trusted_at' => $expected ? now() : null,
         ]);
 
-        return back()->with('success', 'Trusted SSH host key cleared. The key presented on the next connection will be trusted.');
+        return back()->with('success', $expected
+            ? "Trusted SSH host key replaced. Only {$expected} is accepted from now on."
+            : 'Trusted SSH host key cleared. The key presented on the next connection will be trusted.');
     }
 
     /**
@@ -406,7 +465,8 @@ class ServerController extends Controller
         ]);
 
         // Logged before running, so the trail exists even if the command hangs or kills the session.
-        $this->audit->log('terminal.command', $request->command, $server, ['command' => $request->command]);
+        // Stored once, with passwords and tokens typed into the command masked.
+        $this->audit->log('terminal.command', $this->logAnalyzer->redactSecrets($request->command), $server);
 
         try {
             $this->sshService->connect($server);
@@ -416,7 +476,19 @@ class ServerController extends Controller
                 'success' => true,
                 'output' => $output ?: '(Command executed successfully with no standard output)',
             ]);
-        } catch (SshConnectionException|HostKeyMismatchException|CommandTimedOutException|SshLibraryException $e) {
+        } catch (HostKeyMismatchException $e) {
+            // A possible man-in-the-middle: record and alert (AuditLogger), like the scan and the connection test.
+            $this->audit->log('security.host_key_mismatch', $e->getMessage(), $server, [
+                'expected' => $e->expectedFingerprint,
+                'actual' => $e->actualFingerprint,
+                'source' => 'terminal',
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 500);
+        } catch (SshConnectionException|CommandTimedOutException|SshLibraryException $e) {
             return response()->json([
                 'success' => false,
                 'error' => $e->getMessage(),

@@ -22,7 +22,8 @@ class StoreUserRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => 'required|string|max:255',
+            // No control characters or markup: names are shown in pages, confirm dialogs and alerts.
+            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F<>]/'],
             'email' => 'required|string|max:255|unique:users,email',
             'role' => 'required|in:admin,operator,viewer',
             'status' => 'required|in:active,inactive',

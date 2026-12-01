@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AlertNotifier;
 use App\Services\AuditLogger;
 use App\Services\ServerScannerService;
+use App\Services\UserFacingError;
 use Carbon\Carbon;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -79,17 +80,15 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
                 'duration_seconds' => (int) round(microtime(true) - $timer),
             ], $actor);
         } catch (HostKeyMismatchException $e) {
+            // AuditLogger also sends the alert for this action.
             $audit->log('security.host_key_mismatch', $e->getMessage(), $this->server, [
                 'expected' => $e->expectedFingerprint,
                 'actual' => $e->actualFingerprint,
             ], $actor);
-
-            $alerts->send("SSH host key CHANGED on {$this->server->name}", [
-                "Expected {$e->expectedFingerprint}, got {$e->actualFingerprint}.",
-                'No credentials were sent. Verify the server before resetting the trusted key.',
-            ], $this->server);
         } catch (Throwable $e) {
-            $audit->log('server.scan_failed', "Scan failed ({$this->trigger}): {$e->getMessage()}", $this->server, [
+            $reason = UserFacingError::message($e);
+
+            $audit->log('server.scan_failed', "Scan failed ({$this->trigger}): {$reason}", $this->server, [
                 'trigger' => $this->trigger,
                 'duration_seconds' => (int) round(microtime(true) - $timer),
             ], $actor);
@@ -98,7 +97,7 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
             if ($previousStatus !== 'error') {
                 $alerts->send("Server unreachable: {$this->server->name}", [
                     "{$this->server->ssh_username}@{$this->server->ip_address}:{$this->server->ssh_port}",
-                    $e->getMessage(),
+                    $reason,
                 ], $this->server);
             }
         } finally {
@@ -136,7 +135,7 @@ class ScanServer implements ShouldBeUnique, ShouldQueue
         $this->server->markScanState(null);
         $this->server->update([
             'status' => 'error',
-            'last_error' => 'Scan aborted: '.($exception?->getMessage() ?? 'worker stopped'),
+            'last_error' => 'Scan aborted: '.($exception ? UserFacingError::message($exception) : 'worker stopped'),
         ]);
     }
 }

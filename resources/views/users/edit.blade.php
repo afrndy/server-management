@@ -124,7 +124,7 @@
                     </div>
                     @if($user->hasTwoFactorEnabled() && ! $user->is(Auth::user()))
                         <form action="{{ route('users.two-factor.reset', $user) }}" method="POST"
-                              onsubmit="return confirm('Remove two-factor authentication from {{ addslashes($user->name) }}? Only do this after verifying their identity (lost phone and no recovery codes).')">
+                              onsubmit="return confirm(@js('Remove two-factor authentication from '.$user->name.'? Only do this after verifying their identity (lost phone and no recovery codes).'))">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="btn btn-sm btn-outline-danger">Reset 2FA</button>

@@ -152,7 +152,7 @@
                                         </a>
 
                                         @if($user->id !== Auth::id())
-                                            <form action="{{ route('users.destroy', $user) }}" method="POST" class="d-inline" onsubmit="return confirm('Are you sure you want to delete user \'{{ $user->name }}\'?')">
+                                            <form action="{{ route('users.destroy', $user) }}" method="POST" class="d-inline" onsubmit="return confirm(@js('Are you sure you want to delete user \''.$user->name.'\'?'))">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="btn btn-light border" title="Delete User">

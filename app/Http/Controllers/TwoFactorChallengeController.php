@@ -60,21 +60,15 @@ class TwoFactorChallengeController extends Controller
             'recovery_code' => 'nullable|string|max:20',
         ]);
 
-        $usedRecoveryCode = false;
+        // consumeCode() locks the user row, so a code can never be used by two parallel requests.
+        $usedRecoveryCode = $request->filled('recovery_code');
 
-        if ($request->filled('recovery_code')) {
-            $remaining = $this->twoFactor->useRecoveryCode($user->two_factor_recovery_codes ?? [], $request->recovery_code);
-            if ($remaining === null) {
+        if ($usedRecoveryCode) {
+            if ($this->twoFactor->consumeCode($user, (string) $request->recovery_code, 'recovery_code') === null) {
                 return $this->fail($request, $user, 'The recovery code is invalid or was already used.');
             }
-            $user->forceFill(['two_factor_recovery_codes' => $remaining])->save();
-            $usedRecoveryCode = true;
-        } else {
-            $step = $this->twoFactor->verify($user->two_factor_secret, (string) $request->code, $user->two_factor_last_used_step);
-            if ($step === null) {
-                return $this->fail($request, $user, 'The authentication code is invalid.');
-            }
-            $user->forceFill(['two_factor_last_used_step' => $step])->save();
+        } elseif ($this->twoFactor->consumeCode($user, (string) $request->code, 'totp') === null) {
+            return $this->fail($request, $user, 'The authentication code is invalid.');
         }
 
         RateLimiter::clear(self::limiterKey($user));

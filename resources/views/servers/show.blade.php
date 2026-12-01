@@ -50,11 +50,17 @@
                                 <span>Host key: <span class="font-monospace text-dark">{{ $server->ssh_host_key_algorithm }} {{ $server->ssh_host_key_fingerprint }}</span>
                                     (trusted {{ $server->ssh_host_key_trusted_at?->diffForHumans() }})</span>
                                 @can('reset-host-keys')
-                                    <form action="{{ route('servers.reset-host-key', $server) }}" method="POST" class="d-inline"
+                                    <form action="{{ route('servers.reset-host-key', $server) }}" method="POST" class="d-inline-flex align-items-center gap-1"
                                           onsubmit="return confirm('Only reset the host key if you know the server was reinstalled or its keys were rotated. Continue?')">
                                         @csrf
+                                        <input type="text" name="expected_fingerprint" class="form-control form-control-sm font-monospace fs-11 py-0 @error('expected_fingerprint') is-invalid @enderror" style="width: 260px;"
+                                               placeholder="New SHA256:… (recommended)" maxlength="100"
+                                               title="Run on the server console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub. Leave empty to trust the key presented on the next connection.">
                                         <button type="submit" class="btn btn-link btn-sm p-0 fs-11 text-danger">Reset host key</button>
                                     </form>
+                                    @error('expected_fingerprint')
+                                        <div class="text-danger fs-11">{{ $message }}</div>
+                                    @enderror
                                 @endcan
                             @else
                                 <span>Host key: not trusted yet (it is pinned on the next connection)</span>
@@ -321,7 +327,7 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
                 <span class="badge bg-secondary ms-1">{{ $server->logs->count() }} Files</span>
             </a>
         </li>
-        @can('manage-servers')
+        @can('use-terminal')
         <li class="nav-item">
             <a class="nav-link fw-semibold" data-bs-toggle="tab" href="#tab-terminal" role="tab">
                 <i class="ri-terminal-box-line me-1"></i> Interactive SSH Terminal
@@ -1246,7 +1252,7 @@ printf '[client]\nuser=audit\npassword=a-strong-password\n' | sudo tee /root/.my
         <!-- ========================================== -->
         <!-- TAB 5: SSH TERMINAL CONSOLE -->
         <!-- ========================================== -->
-        @can('manage-servers')
+        @can('use-terminal')
         <div class="tab-pane" id="tab-terminal" role="tabpanel">
             <div class="card shadow-sm border">
                 <div class="card-header bg-white">

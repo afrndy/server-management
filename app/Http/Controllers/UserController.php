@@ -92,7 +92,7 @@ class UserController extends Controller
         $validated = $request->validated();
 
         if ($user->is($request->user()) && ($validated['role'] !== 'admin' || $validated['status'] !== 'active')) {
-            return back()->withInput()
+            return back()->withInput($request->except('password', 'password_confirmation'))
                 ->with('error', 'You cannot remove your own admin role or deactivate your own account.');
         }
 
@@ -106,6 +106,11 @@ class UserController extends Controller
         $changed = array_keys($user->getDirty());
         $original = $user->getOriginal();
         $user->save();
+
+        // A new password must also lock out whoever is still signed in with the old one.
+        if (in_array('password', $changed, true)) {
+            $user->endSessions($user->is($request->user()) ? $request->session()->getId() : null);
+        }
 
         $this->audit->log('user.updated', "Updated user {$user->email}", metadata: [
             'user_id' => $user->id,

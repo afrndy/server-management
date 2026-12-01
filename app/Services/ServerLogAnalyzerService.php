@@ -30,7 +30,10 @@ class ServerLogAnalyzerService
      * Logs that exist but cannot be read are reported as unreadable instead of
      * being stored as an empty (and misleadingly "clean") log.
      *
-     * @return array{logs: array<int, ServerLog>, unreadable: array<int, string>}
+     * Nothing is saved here: the caller stores the entries with replaceServerLogs() together
+     * with the rest of the scan, so a cancelled or failed scan leaves the previous logs intact.
+     *
+     * @return array{entries: array<int, array{log_type: string, file_path: string, summary: array, raw_tail: string, parsed_issues: array}>, unreadable: array<int, string>}
      */
     public function analyzeLogs(Server $server, SshService $ssh): array
     {
@@ -68,7 +71,7 @@ class ServerLogAnalyzerService
         }
 
         return [
-            'logs' => $this->replaceServerLogs($server, $logEntries),
+            'entries' => $logEntries,
             'unreadable' => $unreadable,
         ];
     }
@@ -210,6 +213,10 @@ class ServerLogAnalyzerService
             '/(\\/(?:reset-password|password\\/reset|password-reset)\\/)[^\\s\\/?"\']+/i' => '$1<redacted>',
             // password=..., passwd: ..., requirepass ...
             '/\\b(password|passwd|pwd|requirepass)(\\s*[=:]\\s*)("[^"]*"|\'[^\']*\'|[^\\s;,&)]+)/i' => '$1$2<redacted>',
+            // sshpass -p S3cret
+            '/\\b(sshpass\\s+-p\\s*)("[^"]*"|\'[^\']*\'|\\S+)/' => '$1<redacted>',
+            // echo S3cret | sudo -S ... (also printf)
+            '/\\b((?:echo|printf)\\s+)("[^"]*"|\'[^\']*\'|\\S+)(\\s*\\|\\s*sudo\\b)/' => '$1<redacted>$3',
         ];
 
         return (string) preg_replace(array_keys($patterns), array_values($patterns), $text);
@@ -236,7 +243,7 @@ class ServerLogAnalyzerService
      * @param  array<int, array{log_type: string, file_path: string, summary: array, raw_tail: string, parsed_issues: array}>  $logEntries
      * @return array<int, ServerLog>
      */
-    protected function replaceServerLogs(Server $server, array $logEntries): array
+    public function replaceServerLogs(Server $server, array $logEntries): array
     {
         return DB::transaction(function () use ($server, $logEntries): array {
             ServerLog::where('server_id', $server->id)->delete();

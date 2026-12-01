@@ -11,11 +11,13 @@ use RuntimeException;
 class UserSeeder extends Seeder
 {
     /**
-     * Create the initial administrator accounts.
+     * Create the initial administrator account (admin@admin.com).
      *
      * Existing accounts are left untouched, so re-running the seeder never
      * resets a password that was already changed. The password comes from
-     * ADMIN_SEED_PASSWORD; there is no built-in default.
+     * ADMIN_SEED_PASSWORD; there is no built-in default. Only one account is
+     * created: a second admin sharing the same password is a second way in.
+     * The admin is asked to set up 2FA on first sign-in (EnsureAdminHasTwoFactor).
      */
     public function run(): void
     {
@@ -26,16 +28,14 @@ class UserSeeder extends Seeder
             throw new RuntimeException('Set ADMIN_SEED_PASSWORD in .env before seeding: '.$validator->errors()->first('password'));
         }
 
-        foreach (['admin', 'admin@admin.com'] as $email) {
-            User::firstOrCreate(
-                ['email' => $email],
-                [
-                    'name' => 'Administrator',
-                    'password' => $password,
-                    'role' => 'admin',
-                    'status' => 'active',
-                ]
-            );
-        }
+        User::firstOrCreate(
+            ['email' => 'admin@admin.com'],
+            [
+                'name' => 'Administrator',
+                'password' => $password,
+                'role' => 'admin',
+                'status' => 'active',
+            ]
+        );
     }
 }

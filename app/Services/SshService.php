@@ -9,6 +9,7 @@ use App\Models\Server;
 use Carbon\Carbon;
 use Exception;
 use phpseclib4\Crypt\PublicKeyLoader;
+use phpseclib4\Exception\BaseException as SshLibraryException;
 use phpseclib4\Net\SSH2;
 
 class SshService
@@ -51,17 +52,31 @@ class SshService
     public function connect(Server $server, int $timeout = 10): SSH2
     {
         $this->timeout = $timeout;
-        $ssh = new SSH2($server->ip_address, $server->ssh_port, $this->timeout);
 
-        // Verify the host key BEFORE sending any credentials.
-        $hostKey = $this->verifyHostKey($server, $ssh);
+        try {
+            $ssh = new SSH2($server->ip_address, $server->ssh_port, $this->timeout);
+
+            // Verify the host key BEFORE sending any credentials.
+            $hostKey = $this->verifyHostKey($server, $ssh);
+        } catch (SshLibraryException $e) {
+            // One message for refused, timed out and "not an SSH server": the raw library text
+            // (errno, errstr) would turn the connection test into a port scanner for internal hosts.
+            throw new SshConnectionException(
+                "Could not open an SSH session with {$server->ip_address}:{$server->ssh_port}. The host is unreachable, the port is closed or filtered, or it is not an SSH server.",
+                previous: $e,
+            );
+        }
 
         $authenticated = false;
 
         if ($server->auth_type === 'key' && ! empty($server->ssh_private_key)) {
-            $key = $server->ssh_key_passphrase
-                ? PublicKeyLoader::load($server->ssh_private_key, $server->ssh_key_passphrase)
-                : PublicKeyLoader::load($server->ssh_private_key);
+            try {
+                $key = $server->ssh_key_passphrase
+                    ? PublicKeyLoader::load($server->ssh_private_key, $server->ssh_key_passphrase)
+                    : PublicKeyLoader::load($server->ssh_private_key);
+            } catch (SshLibraryException $e) {
+                throw new SshConnectionException('The SSH private key could not be loaded: unsupported format or wrong passphrase.', previous: $e);
+            }
 
             $authenticated = $ssh->login($server->ssh_username, $key);
         } else {
@@ -158,6 +173,12 @@ class SshService
             'ssh_host_key_fingerprint' => $hostKey['fingerprint'],
             'ssh_host_key_trusted_at' => now(),
         ])->saveQuietly();
+
+        // Trust on first use: record which key was accepted, so it can be compared with the server later.
+        app(AuditLogger::class)->log('security.host_key_trusted', "Trusted SSH host key {$hostKey['fingerprint']} on first use", $server, [
+            'algorithm' => $hostKey['algorithm'],
+            'fingerprint' => $hostKey['fingerprint'],
+        ]);
     }
 
     /**
@@ -187,10 +208,16 @@ class SshService
                     'message' => $privilege['message'],
                 ],
             ];
-        } catch (Exception $e) {
+        } catch (HostKeyMismatchException $e) {
             return [
                 'success' => false,
                 'message' => $e->getMessage(),
+                'host_key_mismatch' => ['expected' => $e->expectedFingerprint, 'actual' => $e->actualFingerprint],
+            ];
+        } catch (Exception $e) {
+            return [
+                'success' => false,
+                'message' => UserFacingError::message($e),
             ];
         } finally {
             $this->disconnect();

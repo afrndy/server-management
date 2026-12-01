@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 #[Fillable(['name', 'email', 'role', 'status', 'password'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
@@ -48,6 +50,25 @@ class User extends Authenticatable
             'two_factor_confirmed_at' => null,
             'two_factor_last_used_step' => null,
         ])->save();
+    }
+
+    /**
+     * Sign this account out everywhere: rotate the "remember me" token and drop its stored sessions.
+     * Used after a password or 2FA reset, so a session an attacker already holds stops working.
+     * AuthenticateSession (web middleware) covers session drivers other than the database.
+     */
+    public function endSessions(?string $exceptSessionId = null): void
+    {
+        $this->setRememberToken(Str::random(60));
+        $this->saveQuietly();
+
+        if (config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))
+                ->table(config('session.table', 'sessions'))
+                ->where('user_id', $this->getKey())
+                ->when($exceptSessionId, fn ($query) => $query->where('id', '!=', $exceptSessionId))
+                ->delete();
+        }
     }
 
     public function isAdmin(): bool

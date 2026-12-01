@@ -19,7 +19,8 @@ class ServerFactory extends Factory
     {
         return [
             'name' => fake()->domainWord().'-web',
-            'ip_address' => fake()->ipv4(),
+            // Private LAN address: a random ipv4() can be loopback or multicast, which SshTarget refuses.
+            'ip_address' => fake()->localIpv4(),
             'ssh_port' => 22,
             'ssh_username' => 'root',
             'auth_type' => 'password',

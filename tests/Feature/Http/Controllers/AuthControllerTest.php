@@ -66,6 +66,23 @@ class AuthControllerTest extends TestCase
 
         $this->post('/login', ['username' => 'ops@example.com', 'password' => 'wrong'])
             ->assertTooManyRequests();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'security.rate_limited']);
+    }
+
+    public function test_remember_me_cookie_lasts_seven_days_not_four_hundred(): void
+    {
+        User::factory()->create(['email' => 'ops@example.com']);
+
+        $response = $this->post('/login', ['username' => 'ops@example.com', 'password' => 'password', 'remember' => 'on']);
+
+        $cookie = collect($response->headers->getCookies())->first(fn ($cookie): bool => str_starts_with($cookie->getName(), 'remember_web_'));
+        $this->assertNotNull($cookie);
+        $this->assertEqualsWithDelta(now()->addDays(7)->getTimestamp(), $cookie->getExpiresTime(), 60);
+    }
+
+    public function test_remember_me_is_not_checked_by_default(): void
+    {
+        $this->get(route('login'))->assertDontSee('id="remember" checked', false);
     }
 
     public function test_one_account_is_locked_after_twenty_attempts_even_from_different_addresses(): void

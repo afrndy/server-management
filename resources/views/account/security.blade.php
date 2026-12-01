@@ -65,11 +65,15 @@
                                     <h6 class="fw-semibold fs-13 text-danger">Disable 2FA</h6>
                                     <p class="fs-12 text-muted">Your account will be protected by the password only.</p>
                                     <input type="password" name="password" class="form-control form-control-sm mb-2" placeholder="Current password" required autocomplete="current-password">
+                                    <input type="text" name="code" class="form-control form-control-sm font-monospace mb-2 @error('code') is-invalid @enderror" placeholder="Authentication or recovery code" required autocomplete="one-time-code" maxlength="20">
                                     <button type="submit" class="btn btn-sm btn-outline-danger">Disable</button>
                                 </form>
                             </div>
                         </div>
                         @error('password')
+                            <div class="text-danger fs-12 mt-2">{{ $message }}</div>
+                        @enderror
+                        @error('code')
                             <div class="text-danger fs-12 mt-2">{{ $message }}</div>
                         @enderror
 
@@ -120,7 +124,7 @@
 @if($otpauthUrl)
 @push('scripts')
 {{-- QR is drawn in the browser; the secret is not sent anywhere. --}}
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         const qr = qrcode(0, 'M');

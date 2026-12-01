@@ -31,6 +31,8 @@ class ServerLogAnalyzerServiceTest extends TestCase
     #[TestWith(['Authorization: Bearer eyJhbGciOiJIUzI1NiJ9', 'Authorization: Bearer <redacted>'])]
     #[TestWith(['curl -u deploy:Hunter2 https://ci.example', 'curl -u deploy:<redacted> https://ci.example'])]
     #[TestWith(['pull https://bot:S3cr3t@registry.example/v2', 'pull https://bot:<redacted>@registry.example/v2'])]
+    #[TestWith(['sshpass -p Hunter2 ssh deploy@10.0.0.9', 'sshpass -p <redacted> ssh deploy@10.0.0.9'])]
+    #[TestWith(["echo 'Hunter2' | sudo -S systemctl restart nginx", 'echo <redacted> | sudo -S systemctl restart nginx'])]
     #[TestWith(['mkdir -p /var/www/app', 'mkdir -p /var/www/app'])]
     public function test_passwords_in_log_lines_are_redacted(string $line, string $expected): void
     {

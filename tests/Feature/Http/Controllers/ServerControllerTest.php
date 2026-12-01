@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\SshConnectionException;
 use App\Jobs\ScanServer;
+use App\Mail\ServerAlertMail;
 use App\Models\AuditLog;
 use App\Models\RecommendationEvent;
 use App\Models\Server;
@@ -14,8 +16,10 @@ use App\Models\User;
 use App\Services\SshService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -428,46 +432,46 @@ class ServerControllerTest extends TestCase
 
     public function test_terminal_command_is_audited_before_it_runs(): void
     {
-        $operator = User::factory()->role('operator')->create();
+        $admin = User::factory()->role('admin')->create();
         $server = Server::factory()->create();
         $this->mock(SshService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('connect')->once();
             $mock->shouldReceive('execute')->once()->with('systemctl restart nginx')->andReturn('');
         });
 
-        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'systemctl restart nginx'])->assertOk();
+        $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'systemctl restart nginx'])->assertOk();
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'terminal.command',
             'description' => 'systemctl restart nginx',
-            'user_id' => $operator->id,
+            'user_id' => $admin->id,
             'server_id' => $server->id,
         ]);
     }
 
     public function test_ssh_error_meant_for_operators_is_shown_in_the_terminal(): void
     {
-        $operator = User::factory()->role('operator')->create();
+        $admin = User::factory()->role('admin')->create();
         $server = Server::factory()->create();
         $this->mock(SshService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('connect')->once()->andThrow(new SshConnectionException('SSH authentication failed for deploy@10.0.0.5:22.'));
         });
 
-        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])
+        $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])
             ->assertServerError()
             ->assertJsonPath('error', 'SSH authentication failed for deploy@10.0.0.5:22.');
     }
 
     public function test_unexpected_terminal_error_is_logged_instead_of_shown(): void
     {
-        $operator = User::factory()->role('operator')->create();
+        $admin = User::factory()->role('admin')->create();
         $server = Server::factory()->create();
         $this->mock(SshService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('connect')->once()->andThrow(new RuntimeException('SQLSTATE[HY000] internal detail at /var/www/app'));
         });
         Exceptions::fake();
 
-        $response = $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime']);
+        $response = $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'uptime']);
 
         $response->assertServerError();
         $this->assertStringNotContainsString('internal detail', $response->json('error'));
@@ -476,7 +480,7 @@ class ServerControllerTest extends TestCase
 
     public function test_terminal_is_rate_limited_per_user(): void
     {
-        $operator = User::factory()->role('operator')->create();
+        $admin = User::factory()->role('admin')->create();
         $server = Server::factory()->create();
         $this->mock(SshService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('connect');
@@ -484,10 +488,136 @@ class ServerControllerTest extends TestCase
         });
 
         for ($request = 1; $request <= 30; $request++) {
-            $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertOk();
+            $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertOk();
         }
 
-        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertTooManyRequests();
+        $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertTooManyRequests();
+    }
+
+    public function test_operator_cannot_use_the_terminal(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, fn (MockInterface $mock) => $mock->shouldNotReceive('connect'));
+
+        $this->actingAs($operator)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertForbidden();
+
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'terminal.command']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'security.access_denied', 'user_id' => $operator->id]);
+    }
+
+    public function test_terminal_audit_masks_secrets_typed_in_the_command(): void
+    {
+        $admin = User::factory()->role('admin')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('connect')->once();
+            $mock->shouldReceive('execute')->once()->with('mysql -uroot -pS3cretPw -e "show databases"')->andReturn('');
+        });
+
+        $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'mysql -uroot -pS3cretPw -e "show databases"'])->assertOk();
+
+        $log = AuditLog::where('action', 'terminal.command')->sole();
+        $this->assertStringNotContainsString('S3cretPw', $log->description);
+        $this->assertNull($log->metadata, 'The command is stored once, in the description.');
+    }
+
+    public function test_host_key_mismatch_in_the_terminal_is_audited_and_alerted(): void
+    {
+        Mail::fake();
+        config(['monitoring.alerts.mail_to' => ['ops@example.com']]);
+        $admin = User::factory()->role('admin')->create();
+        $server = Server::factory()->create();
+        $this->mock(SshService::class, fn (MockInterface $mock) => $mock->shouldReceive('connect')
+            ->andThrow(new HostKeyMismatchException('10.0.0.5:22', 'SHA256:old', 'SHA256:new')));
+
+        $this->actingAs($admin)->postJson(route('servers.terminal', $server), ['command' => 'uptime'])->assertServerError();
+
+        $this->assertDatabaseHas('audit_logs', ['action' => 'security.host_key_mismatch', 'server_id' => $server->id]);
+        Mail::assertSent(ServerAlertMail::class, fn (ServerAlertMail $mail): bool => $mail->title === 'SSH host key CHANGED');
+    }
+
+    public function test_host_key_seen_in_the_pre_save_test_is_pinned_on_store(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $this->mock(SshService::class, fn (MockInterface $mock) => $mock->shouldReceive('testCredentials')->once()->andReturn([
+            'success' => true, 'message' => 'ok', 'os' => 'Linux', 'uptime' => 'up',
+            'host_key' => ['algorithm' => 'ssh-ed25519', 'fingerprint' => 'SHA256:testedKey'],
+        ]));
+
+        $this->actingAs($operator)->postJson(route('servers.test-raw-connection'), $this->storePayload())->assertOk();
+        $this->post(route('servers.store'), $this->storePayload())->assertRedirect();
+
+        $server = Server::sole();
+        $this->assertSame('SHA256:testedKey', $server->ssh_host_key_fingerprint);
+        $this->assertSame('ssh-ed25519', $server->ssh_host_key_algorithm);
+    }
+
+    public function test_host_key_from_a_test_of_another_host_is_not_pinned(): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $this->mock(SshService::class, fn (MockInterface $mock) => $mock->shouldReceive('testCredentials')->andReturn([
+            'success' => true, 'message' => 'ok', 'host_key' => ['algorithm' => 'ssh-ed25519', 'fingerprint' => 'SHA256:otherHost'],
+        ]));
+
+        $this->actingAs($operator)->postJson(route('servers.test-raw-connection'), $this->storePayload(['ip_address' => '10.9.9.9']))->assertOk();
+        $this->post(route('servers.store'), $this->storePayload(['ip_address' => '10.0.0.5']))->assertRedirect();
+
+        $this->assertNull(Server::sole()->ssh_host_key_fingerprint);
+    }
+
+    public function test_admin_can_replace_the_host_key_with_a_known_fingerprint(): void
+    {
+        $admin = User::factory()->role('admin')->create();
+        $server = Server::factory()->create(['ssh_host_key_algorithm' => 'ssh-ed25519', 'ssh_host_key_fingerprint' => 'SHA256:old']);
+        $fingerprint = 'SHA256:'.str_repeat('A', 43);
+
+        $this->actingAs($admin)->post(route('servers.reset-host-key', $server), ['expected_fingerprint' => $fingerprint])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame($fingerprint, $server->fresh()->ssh_host_key_fingerprint);
+        $this->assertNotNull($server->fresh()->ssh_host_key_trusted_at);
+    }
+
+    public function test_reset_host_key_rejects_a_malformed_fingerprint(): void
+    {
+        $admin = User::factory()->role('admin')->create();
+        $server = Server::factory()->create(['ssh_host_key_fingerprint' => 'SHA256:old']);
+
+        $this->actingAs($admin)->post(route('servers.reset-host-key', $server), ['expected_fingerprint' => 'not-a-fingerprint'])
+            ->assertSessionHasErrors('expected_fingerprint');
+
+        $this->assertSame('SHA256:old', $server->fresh()->ssh_host_key_fingerprint);
+    }
+
+    #[TestWith(['127.0.0.1'])]
+    #[TestWith(['169.254.169.254'])]
+    #[TestWith(['localhost'])]
+    #[TestWith(['mysql'])]
+    #[TestWith(['::1'])]
+    #[TestWith(['udp://10.0.0.5'])]
+    public function test_connection_test_refuses_internal_targets(string $host): void
+    {
+        $operator = User::factory()->role('operator')->create();
+        $this->mock(SshService::class, fn (MockInterface $mock) => $mock->shouldNotReceive('testCredentials'));
+
+        $this->actingAs($operator)->postJson(route('servers.test-raw-connection'), $this->storePayload(['ip_address' => $host]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('ip_address');
+    }
+
+    public function test_scan_requests_are_rate_limited_per_user(): void
+    {
+        Queue::fake();
+        $operator = User::factory()->role('operator')->create();
+        $server = Server::factory()->create();
+
+        for ($request = 1; $request <= 10; $request++) {
+            $this->actingAs($operator)->postJson(route('servers.scan.cancel', $server))->assertOk();
+        }
+
+        $this->actingAs($operator)->postJson(route('servers.scan', $server))->assertTooManyRequests();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'security.rate_limited', 'user_id' => $operator->id]);
     }
 
     public function test_store_rejects_markup_in_ssh_username(): void

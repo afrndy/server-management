@@ -27,7 +27,7 @@ class UpdateServerRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F<>]/'],
-            'ip_address' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-:\[\]]+$/'],
+            'ip_address' => $this->hostRules(),
             'ssh_port' => 'required|integer|min:1|max:65535',
             'ssh_username' => $this->sshUsernameRules(),
             'auth_type' => 'required|in:password,key',

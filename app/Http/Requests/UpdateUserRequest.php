@@ -23,7 +23,8 @@ class UpdateUserRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => 'required|string|max:255',
+            // No control characters or markup: names are shown in pages, confirm dialogs and alerts.
+            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F<>]/'],
             'email' => ['required', 'string', 'max:255', Rule::unique('users', 'email')->ignore($this->route('user'))],
             'role' => 'required|in:admin,operator,viewer',
             'status' => 'required|in:active,inactive',

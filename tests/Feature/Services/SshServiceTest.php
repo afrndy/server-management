@@ -41,6 +41,18 @@ class SshServiceTest extends TestCase
         $this->assertSame(self::OPENSSH_FINGERPRINT, $hostKey['fingerprint']);
     }
 
+    public function test_unreachable_host_gives_one_generic_message_without_socket_details(): void
+    {
+        // Port 1 on this machine: refused at once, no network needed.
+        $result = app(SshService::class)->testCredentials([
+            'ip_address' => '127.0.0.1', 'ssh_port' => 1, 'ssh_username' => 'deploy', 'auth_type' => 'password', 'ssh_password' => 'x',
+        ]);
+
+        $this->assertFalse($result['success']);
+        $this->assertStringStartsWith('Could not open an SSH session with 127.0.0.1:1.', $result['message']);
+        $this->assertStringNotContainsString('Error ', $result['message'], 'The errno/errstr would reveal whether the port is open.');
+    }
+
     public function test_matching_trusted_host_key_is_accepted(): void
     {
         $server = new Server(['ip_address' => '10.0.0.5', 'ssh_port' => 22, 'ssh_host_key_fingerprint' => self::OPENSSH_FINGERPRINT]);

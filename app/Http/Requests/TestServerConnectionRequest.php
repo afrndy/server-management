@@ -24,7 +24,7 @@ class TestServerConnectionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'ip_address' => 'required|string',
+            'ip_address' => $this->hostRules(),
             'ssh_port' => 'required|integer|min:1|max:65535',
             'ssh_username' => $this->sshUsernameRules(),
             'auth_type' => 'required|in:password,key',

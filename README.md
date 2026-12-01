@@ -64,7 +64,7 @@ Zero-agent inspection running securely over SSH:
 - **One-Click Consolidated Fix Script**: Download a complete shell script (`.sh`) bundling all recommendations for automated execution.
 
 ### 5. Interactive SSH Web Terminal
-- Built-in web terminal console to run live diagnostic bash commands on any connected server.
+- Built-in web terminal console to run live diagnostic bash commands on any connected server. **Admins only**: a shell as the login user could capture a stored su/sudo password, so operators do not get it. Commands are written to the audit log with passwords masked.
 - One-click diagnostic shortcuts: `top`, `free -m`, `df -h`, `nginx -t`, `status php-fpm`, `ufw status`.
 
 ### 6. Velzon Dashboard Analytics Theme (Themesbrand)
@@ -123,7 +123,7 @@ Replace every `changeme` value in `.env`. Set `ADMIN_SEED_PASSWORD` to at least 
 php artisan migrate
 php artisan db:seed --class=UserSeeder
 ```
-This creates the `admin` and `admin@admin.com` accounts. The seeder stops if the variable is missing or too weak.
+This creates the `admin@admin.com` account. The seeder stops if the variable is missing or too weak.
 
 ### 5. Running the Application:
 On Windows, execute the **`start-app.bat`** script in the project root:
@@ -146,7 +146,7 @@ http://127.0.0.1:8000
 ```
 
 ### 🔐 Login:
-Sign in as `admin@admin.com` with the `ADMIN_SEED_PASSWORD` from step 4, then change the password. Two-factor authentication (TOTP) can be enabled from *Account Security*.
+Sign in as `admin@admin.com` with the `ADMIN_SEED_PASSWORD` from step 4, then change the password. Admin accounts must set up two-factor authentication (TOTP) under *Account Security* before they can use other pages; set `REQUIRE_ADMIN_2FA=false` in `.env` to turn this off (not recommended).
 
 ---
 
@@ -199,24 +199,24 @@ DB_ROOT_PASSWORD=<another long random password>
 
 ADMIN_SEED_PASSWORD=<initial admin password, 10+ characters with letters and numbers>
 
-SESSION_SECURE_COOKIE=true          # cookies only over HTTPS
 LOG_LEVEL=warning
 ```
 
-`docker-compose.yml` itself sets `APP_ENV=production`, `APP_DEBUG=false`, `LOG_CHANNEL=stderr` and the database host, so you do not need to change `DB_HOST`. Mail and alert settings (`MAIL_*`, `ALERT_*`) work the same as without Docker.
+`SITE_ADDRESS` is required: `docker compose up` refuses to start without it. In production the session cookie is HTTPS-only by default (`SESSION_SECURE_COOKIE` defaults to true when `APP_ENV=production`).
+
+`docker-compose.yml` itself sets `APP_ENV=production`, `APP_DEBUG=false`, `LOG_CHANNEL=stderr` and the database host, so you do not need to change `DB_HOST`. Mail and alert settings (`MAIL_*`, `ALERT_*`) work the same as without Docker. Configure an alert channel: besides scan results, security events are alerted (host key changed or reset, 2FA disabled or locked, a new or promoted admin, repeated failed sign-ins).
 
 A random password can be made with `openssl rand -base64 24`.
 
-### 4. Build the images and create the application key
+### 4. Build the images and (optionally) set the application key
 
 ```bash
 docker compose build
-docker compose run --rm --no-deps --entrypoint php app artisan key:generate --show
 ```
 
-Copy the printed `base64:...` value into `.env` as `APP_KEY=base64:...`.
+If `APP_KEY` in `.env` is empty, the first start generates one and keeps it in the `storage` volume at `storage/app/.app-key`. To manage the key yourself instead, run `docker compose run --rm --no-deps --entrypoint php app artisan key:generate --show` and copy the printed `base64:...` value into `.env` as `APP_KEY=base64:...`. A key in `.env` always wins.
 
-> **Keep `APP_KEY` safe and never change it.** The stored SSH passwords, private keys and 2FA secrets are encrypted with it. If the key is lost or replaced, every saved server credential becomes unreadable. Back up `.env` together with the database.
+> **Keep `APP_KEY` safe and never change it.** The stored SSH passwords, private keys and 2FA secrets are encrypted with it. If the key is lost or replaced, every saved server credential becomes unreadable. Back up the key together with the database. A generated key is deleted by `docker compose down -v`; copy it out with `docker compose exec app cat storage/app/.app-key`.
 
 ### 5. Start the stack
 
@@ -264,7 +264,15 @@ Passwords and SSH credentials then cross the network unencrypted, so do not use 
 ### Troubleshooting
 
 - **Scans stay in *Queued*.** Check `docker compose logs queue`. The worker must be running.
-- **`APP_KEY is empty`** in the logs. Do step 4, then `docker compose up -d`.
 - **The certificate is not issued.** The DNS record must point at this server, and ports 80 and 443 must be reachable from the internet. See `docker compose logs web`.
 - **`migrate` exited with an error.** `docker compose logs migrate`. Usually the `DB_*` values in `.env` do not match what MySQL was first created with: the MySQL container only reads them when its volume is empty.
+- **SSH to the server drops after `docker compose up -d`.** The Docker network overlaps the server's LAN/VPN or your own network. Compare `ip route` with `docker network inspect server-management_default`, set `DOCKER_SUBNET` in `.env` to a free range, then `docker compose down && docker compose up -d`. If the overlap is `docker0` (172.17.0.0/16), also set `"bip"` and `"default-address-pools"` in `/etc/docker/daemon.json` and restart Docker.
 - **A scan is cut off when stopping.** `docker compose stop` gives a running scan 2 minutes to finish its current stage.
+- **"SSH host key has CHANGED".** No credentials were sent. Check on the server console whether it was reinstalled or its keys rotated (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`). If so, an admin pastes that `SHA256:…` fingerprint next to *Reset host key* on the server page, so only that key is trusted.
+- **The Host / IP field is refused ("points at this application itself" or "resolves to a loopback…").** Loopback, link-local (including 169.254.169.254), multicast and this stack's own container names (`mysql`, `app`, …) are refused as SSH targets.
+
+### Security notes
+
+- The images are pinned by digest (`Dockerfile`, `docker-compose.yml`). To update one, look up the new digest with `docker buildx imagetools inspect <image:tag>` and replace it.
+- The containers run without Linux capabilities (Caddy keeps only `NET_BIND_SERVICE`) and with `no-new-privileges`.
+- The audit trail is in the app database. For an off-host copy, ship the containers' stderr (`docker compose logs`) and the `audit_logs` table to a log server or SIEM.

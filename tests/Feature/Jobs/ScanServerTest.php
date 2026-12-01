@@ -4,6 +4,7 @@ namespace Tests\Feature\Jobs;
 
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\ScanCancelledException;
+use App\Exceptions\SshConnectionException;
 use App\Jobs\ScanServer;
 use App\Mail\ServerAlertMail;
 use App\Models\AuditLog;
@@ -14,6 +15,7 @@ use App\Models\User;
 use App\Services\ServerScannerService;
 use Exception;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -47,7 +49,7 @@ class ScanServerTest extends TestCase
     public function test_failed_scan_is_audited_and_clears_scan_state(): void
     {
         $server = Server::factory()->create();
-        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->andThrow(new Exception('Connection timed out')));
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')->andThrow(new SshConnectionException('Connection timed out')));
 
         ScanServer::dispatchSync($server, null, 'initial');
 
@@ -56,6 +58,22 @@ class ScanServerTest extends TestCase
         $this->assertStringContainsString('Connection timed out', $log->description);
         $this->assertNull($log->user_id);
         $this->assertFalse($server->fresh()->isScanInProgress());
+    }
+
+    public function test_internal_error_details_are_logged_not_stored_or_alerted(): void
+    {
+        Mail::fake();
+        Exceptions::fake();
+        config(['monitoring.alerts.mail_to' => ['ops@example.com']]);
+        $server = Server::factory()->create(['status' => 'online']);
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')
+            ->andThrow(new Exception('SQLSTATE[23000]: secret detail at /var/www/html')));
+
+        ScanServer::dispatchSync($server);
+
+        $this->assertStringNotContainsString('secret detail', AuditLog::sole()->description);
+        Mail::assertSent(ServerAlertMail::class, fn (ServerAlertMail $mail): bool => ! str_contains(implode(' ', $mail->lines), 'secret detail'));
+        Exceptions::assertReported(Exception::class);
     }
 
     public function test_cancelled_scan_is_audited_without_alerts_and_clears_scan_state(): void
@@ -89,6 +107,21 @@ class ScanServerTest extends TestCase
         $log = AuditLog::sole();
         $this->assertSame('security.host_key_mismatch', $log->action);
         $this->assertSame(['expected' => 'SHA256:old', 'actual' => 'SHA256:new'], $log->metadata);
+    }
+
+    public function test_changed_host_key_sends_one_alert(): void
+    {
+        Mail::fake();
+        config(['monitoring.alerts.mail_to' => ['ops@example.com']]);
+        $server = Server::factory()->create();
+        $this->mock(ServerScannerService::class, fn (MockInterface $mock) => $mock->shouldReceive('scan')
+            ->andThrow(new HostKeyMismatchException('10.0.0.5:22', 'SHA256:old', 'SHA256:new')));
+
+        ScanServer::dispatchSync($server);
+
+        Mail::assertSent(ServerAlertMail::class, 1);
+        Mail::assertSent(ServerAlertMail::class, fn (ServerAlertMail $mail): bool => $mail->title === 'SSH host key CHANGED'
+            && str_contains($mail->lines[0], 'SHA256:new'));
     }
 
     public function test_alerts_only_on_critical_issues_first_found_by_this_scan(): void

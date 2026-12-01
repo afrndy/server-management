@@ -8,11 +8,14 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Browser hardening headers. The pages run a terminal and destructive actions, so they must never be framed.
- * The CSP limits framing, plugins, <base> and form targets only: the views rely on inline scripts.
+ * The CSP limits framing, plugins, <base> and form targets, allows scripts only from this site and the
+ * pinned CDN (each tag also carries an SRI hash), and limits fetch/XHR to this site so an injected script
+ * cannot send data elsewhere. 'unsafe-inline' stays because the views use inline scripts and handlers.
  */
 class SecurityHeaders
 {
-    public const CONTENT_SECURITY_POLICY = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+    public const CONTENT_SECURITY_POLICY = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        ."script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self'";
 
     public const HSTS = 'max-age=31536000; includeSubDomains';
 

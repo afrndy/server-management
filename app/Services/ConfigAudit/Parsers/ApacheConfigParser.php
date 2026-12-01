@@ -10,10 +10,12 @@ class ApacheConfigParser
 {
     /**
      * Lists the files Apache really loads (DUMP_INCLUDES) and prints each one behind a marker.
+     * Names are read line by line (no word splitting or globbing), and only regular files are printed.
+     * Symlinks are followed on purpose: sites-enabled/ normally links to sites-available/.
      */
     public const COMMAND = 'b=$(command -v apache2ctl || command -v httpd || command -v apachectl); '
-        .'[ -n "$b" ] && for f in $("$b" -t -D DUMP_INCLUDES 2>/dev/null | sed -n "s/^ *([^)]*) *//p"); '
-        .'do echo "# configuration file $f:"; cat "$f" 2>&1; done';
+        .'[ -n "$b" ] && "$b" -t -D DUMP_INCLUDES 2>/dev/null | sed -n "s/^ *([^)]*) *//p" | '
+        .'while IFS= read -r f; do [ -f "$f" ] || continue; echo "# configuration file $f:"; cat -- "$f" 2>&1; done';
 
     /**
      * Sections that do not limit the scope of the directives inside them.

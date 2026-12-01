@@ -9,7 +9,7 @@ echo.
 netstat -ano | findstr ":3306" >nul 2>&1
 if %errorlevel% neq 0 (
     echo [1/4] Starting MySQL / MariaDB Server in the background...
-    start /b "" "D:\mariadb\bin\mysqld.exe" --datadir="D:\mariadb\data"
+    start /b "" "D:\mariadb\bin\mysqld.exe" --datadir="D:\mariadb\data" --bind-address=127.0.0.1
     timeout /t 2 >nul
 ) else (
     echo [1/4] MySQL Server is already running on port 3306.
