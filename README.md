@@ -202,6 +202,8 @@ ADMIN_SEED_PASSWORD=<initial admin password, 10+ characters with letters and num
 LOG_LEVEL=warning
 ```
 
+`ADMIN_SEED_PASSWORD` is checked against the Have I Been Pwned list of leaked passwords, so a common or reused password is refused. Use a random one: `openssl rand -base64 18 | tr -d '/+='`. Do not reuse it for `DB_PASSWORD` or `DB_ROOT_PASSWORD`.
+
 `SITE_ADDRESS` is required: `docker compose up` refuses to start without it. In production the session cookie is HTTPS-only by default (`SESSION_SECURE_COOKIE` defaults to true when `APP_ENV=production`).
 
 `docker-compose.yml` itself sets `APP_ENV=production`, `APP_DEBUG=false`, `LOG_CHANNEL=stderr` and the database host, so you do not need to change `DB_HOST`. Mail and alert settings (`MAIL_*`, `ALERT_*`) work the same as without Docker. Configure an alert channel: besides scan results, security events are alerted (host key changed or reset, 2FA disabled or locked, a new or promoted admin, repeated failed sign-ins).
@@ -259,12 +261,29 @@ APP_URL=http://<server IP>
 SESSION_SECURE_COOKIE=false
 ```
 
+- `SITE_ADDRESS` must be exactly `:80`. An IP address or a domain here turns on HTTPS, and Caddy redirects every request to `https://`.
+- `SESSION_SECURE_COOKIE=false` is required. Without it the session cookie is HTTPS-only, and sign-in returns to the login page every time.
+- To use another host port (when 80 is taken), set `HTTP_PORT`, keep `SITE_ADDRESS=:80` (the port inside the container), and include the port in `APP_URL`:
+
+  ```env
+  HTTP_PORT=8099
+  APP_URL=http://<server IP>:8099
+  ```
+
+  Open `http://<server IP>:8099`, and allow the port in the firewall if one is active (`ufw allow 8099/tcp`).
+
+Check from the server with `curl -I http://127.0.0.1:<HTTP_PORT>`: it should answer `302` to `/login` over `http://`, and the `Set-Cookie` lines should not contain `secure`.
+
 Passwords and SSH credentials then cross the network unencrypted, so do not use this over the internet.
 
 ### Troubleshooting
 
 - **Scans stay in *Queued*.** Check `docker compose logs queue`. The worker must be running.
 - **The certificate is not issued.** The DNS record must point at this server, and ports 80 and 443 must be reachable from the internet. See `docker compose logs web`.
+- **`container server-management-mysql-1 is unhealthy`.** See `docker compose logs mysql`. `MYSQL_USER="root" ... cannot be used for the root user` means `DB_USERNAME=root`: set it to another name (for example `server_management`). The MySQL container only reads the `DB_*` values when its volume is empty, so after fixing `.env` on a fresh install run `docker compose down -v && docker compose up -d` (this **deletes the database**).
+- **`required variable ... is missing a value`.** The named variable (`DB_ROOT_PASSWORD`, `SITE_ADDRESS`, ...) is missing in `.env`. In `.env.example` the Docker-only lines are commented out: remove the leading `#`.
+- **The browser always goes to `https://` or drops the port.** If `SITE_ADDRESS` was once a domain or an IP, Caddy answered with a permanent (308) redirect and the browser cached it. Check with `curl -I http://<server IP>:<HTTP_PORT>` from your PC: if that answers `302` to `http://.../login`, the server is fine. Clear the browser cache, close every private window, or try another browser.
+- **`The given password has appeared in a data leak`** when seeding. `ADMIN_SEED_PASSWORD` is on the leaked-password list. Set a random one in `.env`, run `docker compose up -d`, then seed again.
 - **`migrate` exited with an error.** `docker compose logs migrate`. Usually the `DB_*` values in `.env` do not match what MySQL was first created with: the MySQL container only reads them when its volume is empty.
 - **SSH to the server drops after `docker compose up -d`.** The Docker network overlaps the server's LAN/VPN or your own network. Compare `ip route` with `docker network inspect server-management_default`, set `DOCKER_SUBNET` in `.env` to a free range, then `docker compose down && docker compose up -d`. If the overlap is `docker0` (172.17.0.0/16), also set `"bip"` and `"default-address-pools"` in `/etc/docker/daemon.json` and restart Docker.
 - **A scan is cut off when stopping.** `docker compose stop` gives a running scan 2 minutes to finish its current stage.
