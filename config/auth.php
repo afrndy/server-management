@@ -42,7 +42,7 @@ return [
             'driver' => 'session',
             'provider' => 'users',
             // "Remember me" lifetime in minutes (framework default is 400 days). Accounts here reach root on servers.
-            'remember' => (int) env('AUTH_REMEMBER_MINUTES', 60 * 24 * 7),
+            'remember' => (int) env('AUTH_REMEMBER_MINUTES', 60),
         ],
     ],
 

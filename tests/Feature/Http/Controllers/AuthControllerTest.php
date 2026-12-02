@@ -69,7 +69,7 @@ class AuthControllerTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'security.rate_limited']);
     }
 
-    public function test_remember_me_cookie_lasts_seven_days_not_four_hundred(): void
+    public function test_remember_me_cookie_lasts_one_hour(): void
     {
         User::factory()->create(['email' => 'ops@example.com']);
 
@@ -77,7 +77,7 @@ class AuthControllerTest extends TestCase
 
         $cookie = collect($response->headers->getCookies())->first(fn ($cookie): bool => str_starts_with($cookie->getName(), 'remember_web_'));
         $this->assertNotNull($cookie);
-        $this->assertEqualsWithDelta(now()->addDays(7)->getTimestamp(), $cookie->getExpiresTime(), 60);
+        $this->assertEqualsWithDelta(now()->addHour()->getTimestamp(), $cookie->getExpiresTime(), 60);
     }
 
     public function test_remember_me_is_not_checked_by_default(): void
